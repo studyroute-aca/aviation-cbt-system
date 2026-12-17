@@ -1,4 +1,5 @@
 import type { ExamResult, ExamSession, ManagedExam, User } from './types'
+import { supabase } from './supabase'
 
 const storageKeys = {
   user: 'aviation-cbt-user',
@@ -46,14 +47,82 @@ if (!matchedUser) return null
   }
 }
 
+export const cloudAuth = {
+  async login(id: string, password: string): Promise<User | null> {
+    if (!supabase) return null
+    const candidateId = id.trim()
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: `${candidateId.toLowerCase()}@candidate.aviation-cbt.invalid`,
+      password
+    })
+    if (error || !data.user) return null
+    const { data: profile, error: profileError } = await supabase
+      .from('candidate_profiles')
+      .select('candidate_id, display_name, is_active')
+      .eq('id', data.user.id)
+      .single()
+    if (profileError || !profile?.is_active) {
+      await supabase.auth.signOut()
+      return null
+    }
+    const user = { id: profile.candidate_id, displayName: profile.display_name }
+    localStorage.setItem(storageKeys.user, JSON.stringify(user))
+    const { data: savedResults, error: resultsError } = await supabase
+      .from('exam_results')
+      .select('result')
+      .eq('user_id', user.id)
+    if (resultsError) {
+      await supabase.auth.signOut()
+      auth.logout()
+      return null
+    }
+    storage.mergeResults((savedResults || []).map(row => row.result as ExamResult))
+    const { data: savedSessions, error: sessionsError } = await supabase
+      .from('exam_sessions')
+      .select('exam_id, session')
+      .eq('user_id', user.id)
+    if (sessionsError) {
+      await supabase.auth.signOut()
+      auth.logout()
+      return null
+    }
+    storage.mergeSessions(savedSessions || [])
+    return user
+  },
+  async logout() {
+    if (supabase) await supabase.auth.signOut()
+    auth.logout()
+  }
+}
+
 export const adminAuth = {
   login(id: string, password: string): boolean {
     if (id.trim() !== 'admin' || password !== 'admin1234') return false
     localStorage.setItem(storageKeys.admin, 'true')
     return true
   },
-  logout() {
+  async logout() {
+    if (supabase) await supabase.auth.signOut()
     localStorage.removeItem(storageKeys.admin)
+  },
+  async loginAsync(id: string, password: string): Promise<boolean> {
+    if (!supabase) return this.login(id, password)
+    const { data, error } = await supabase.auth.signInWithPassword({ email: id.trim(), password })
+    if (error || data.user?.app_metadata?.role !== 'admin') {
+      await supabase.auth.signOut()
+      return false
+    }
+    localStorage.setItem(storageKeys.admin, 'true')
+    const { data: savedResults, error: resultsError } = await supabase
+      .from('exam_results')
+      .select('result')
+    if (resultsError) {
+      await supabase.auth.signOut()
+      localStorage.removeItem(storageKeys.admin)
+      return false
+    }
+    storage.mergeResults((savedResults || []).map(row => row.result as ExamResult))
+    return true
   },
   isAuthenticated() {
     return localStorage.getItem(storageKeys.admin) === 'true'
@@ -75,8 +144,40 @@ export const adminNotifications = {
 
 export const storage = {
   getSession: () => read<ExamSession | null>(storageKeys.session, null),
-  saveSession: (session: ExamSession) => localStorage.setItem(storageKeys.session, JSON.stringify(session)),
-  clearSession: () => localStorage.removeItem(storageKeys.session),
+  saveSession(session: ExamSession) {
+    localStorage.setItem(storageKeys.session, JSON.stringify(session))
+    if (supabase) {
+      void supabase.from('exam_sessions').upsert({
+        user_id: session.userId,
+        exam_id: session.examId,
+        session,
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'user_id,exam_id' }).then(({ error }) => {
+        if (error) window.alert(`受験状態をクラウドに保存できませんでした: ${error.message}`)
+      })
+    }
+  },
+  clearSession() {
+    const session = read<ExamSession | null>(storageKeys.session, null)
+    localStorage.removeItem(storageKeys.session)
+    if (supabase && session) {
+      void supabase.from('exam_sessions').delete()
+        .eq('user_id', session.userId)
+        .eq('exam_id', session.examId)
+    }
+  },
+  mergeSessions(rows: Array<{ exam_id: string; session: ExamSession }>) {
+    const current = read<ExamSession | null>(storageKeys.session, null)
+    const active = rows
+      .map(row => row.session)
+      .filter(session => session && session.expiresAt > Date.now())
+      .sort((a, b) => b.startedAt - a.startedAt)[0]
+    if (active) {
+      localStorage.setItem(storageKeys.session, JSON.stringify(active))
+    } else if (!current) {
+      localStorage.removeItem(storageKeys.session)
+    }
+  },
   results(userId: string) {
     return read<ExamResult[]>(storageKeys.results, [])
       .filter(result => result.userId === userId)
@@ -105,7 +206,22 @@ export const storage = {
   saveResult(result: ExamResult) {
     const allResults = read<ExamResult[]>(storageKeys.results, [])
     localStorage.setItem(storageKeys.results, JSON.stringify([result, ...allResults]))
-    localStorage.removeItem(storageKeys.session)
+    storage.clearSession()
+    if (supabase) {
+      void supabase.from('exam_results').upsert({
+        id: result.id,
+        user_id: result.userId,
+        result
+      }).then(({ error }) => {
+        if (error) window.alert(`受験結果をクラウドに保存できませんでした: ${error.message}`)
+      })
+    }
+  },
+  mergeResults(results: ExamResult[]) {
+    const existing = read<ExamResult[]>(storageKeys.results, [])
+    const merged = new Map(existing.map(result => [result.id, result]))
+    results.forEach(result => merged.set(result.id, result))
+    localStorage.setItem(storageKeys.results, JSON.stringify([...merged.values()]))
   },
   result(id: string, userId: string) {
     return read<ExamResult[]>(storageKeys.results, [])
