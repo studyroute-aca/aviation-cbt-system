@@ -277,7 +277,7 @@
 .dashboard-app .summary-grid{grid-template-columns:repeat(3,1fr)}
 .dashboard-app main>.eyebrow{animation:dashboard-fade-in .55s ease both}
 .dashboard-app main>h1{animation:dashboard-slide-down .65s cubic-bezier(.2,.8,.2,1) both}
-.dashboard-app .intro{animation:dashboard-slide-up .7s .12s cubic-bezier(.2,.8,.2,1) both}
+.dashboard-app .intro{border-left:0;padding-left:0;animation:dashboard-slide-up .7s .12s cubic-bezier(.2,.8,.2,1) both}
 .dashboard-app .intro h2{font-family:"MS Gothic","ＭＳ ゴシック",Osaka-mono,monospace}
 .dashboard-app .summary-grid{overflow:hidden;animation:dashboard-slide-up .7s .22s cubic-bezier(.2,.8,.2,1) both}
 .dashboard-app .summary-grid>div{transition:background-color .25s ease,transform .25s ease,box-shadow .25s ease}
