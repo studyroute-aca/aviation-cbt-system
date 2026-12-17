@@ -52,9 +52,118 @@ const createDynamicResult = (session: ExamSession, content: ExamContent, type: '
   return { id: `result-${Date.now()}`, examId: content.exam.id, examPeriod: content.exam.period, userId: session.userId, answers, score: correct * content.exam.pointsPerQuestion, correctCount: correct, unansweredCount: answers.filter(answer => !answer.choiceId).length, submittedAt: Date.now(), startedAt: session.startedAt, submissionType: type, categories }
 }
 function Instructions() { const nav=useNavigate(); const {examId}=useParams(); const content=getExamContent(examId); const [ok,setOk]=useState(false); if(!content)return <Navigate to="/dashboard" replace/>; return <div className="instruction-terminal"><section className="instruction-window"><div className="instruction-head"><span>試験：{content.exam.name}（体験版）</span><b>受験者名：{auth.current()!.displayName}</b></div><div className="instruction-body"><div className="instruction-content"><h1>{content.exam.name}（体験版）</h1><p>この試験は {content.questions.length} 問で構成されており、制限時間は {content.exam.durationMinutes} 分です。</p><p>下方の「開始」ボタンをクリックして試験を開始してください。</p><h2>受験にあたっての注意事項</h2><ul><li>開始後はタイマーが作動し、制限時間になると自動提出されます。</li><li>問題番号を選択すると、自由に問題を移動できます。</li><li>見直したい問題には、見直しフラグを付けられます。</li><li>ブラウザを閉じたり、戻るボタンを使用したりしないでください。</li><li>未回答の問題があっても提出できます。</li></ul><h2>試験情報</h2><dl><dt>科目</dt><dd>{content.exam.subject}</dd><dt>問題数</dt><dd>{content.questions.length}問</dd><dt>制限時間</dt><dd>{content.exam.durationMinutes}分</dd></dl><label className="instruction-check"><input type="checkbox" checked={ok} onChange={event=>setOk(event.target.checked)}/> 注意事項を確認しました</label></div></div><div className="instruction-footer"><button disabled={!ok} onClick={()=>nav(`/exam/${content.exam.id}/confirm`)}>開始</button></div></section></div> }
-function StartConfirmation() { const nav=useNavigate(); const {examId}=useParams(); const content=getExamContent(examId); const user=auth.current()!; if(!content)return <Navigate to="/dashboard" replace/>; const existing=storage.results(user.id).some(result=>result.examId===content.exam.id); const active=storage.getSession(); const inProgress=active?.userId===user.id&&active.examId===content.exam.id&&active.expiresAt>Date.now(); const begin=()=>{if(existing||inProgress)return nav(existing?'/history':`/exam/${content.exam.id}/take`);const now=Date.now();storage.saveSession({examId:content.exam.id,userId:user.id,answers:content.questions.map(question=>({questionId:question.id,markedForReview:false,startedAt:now})),currentIndex:0,startedAt:now,expiresAt:now+content.exam.durationMinutes*60000});nav(`/exam/${content.exam.id}/take`)}; return <div className="confirmation-page"><section className="confirmation-window" role="dialog" aria-labelledby="confirmation-title"><h1 id="confirmation-title">試験内容の確認</h1><div className="confirmation-body"><div className="confirmation-info"><p><span>ログインID：</span>{user.id}</p><p><span>受験者名：</span>{user.displayName}</p><p><span>試験名：</span>{content.exam.name}（体験版）</p><p><span>実施年月：</span>{content.exam.period}</p><p><span>言語：</span>Japanese</p></div><p className="confirmation-message">上記の内容が正しければ「確認」を、<br/>誤りがあれば「キャンセル」をクリックしてください。</p><div className="confirmation-actions"><button className="confirm-button" onClick={begin}>✓&nbsp; 確認</button><button className="cancel-button" onClick={()=>nav(`/exam/${content.exam.id}/instructions`)}>×&nbsp; キャンセル</button></div></div></section></div> }
-function Take() { const nav=useNavigate(); const {examId}=useParams(); const content=getExamContent(examId); const [session,setSession]=useState<ExamSession|null>(storage.getSession()); const [now,setNow]=useState(Date.now()); const [submitting,setSubmitting]=useState(false); if(!content)return <Navigate to="/dashboard" replace/>; const q=session?content.questions[session.currentIndex]:null; useEffect(()=>{if(!session||session.examId!==content.exam.id){nav('/dashboard');return}const timer=window.setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[session,content.exam.id,nav]); const submit=(type:'manual'|'timeout')=>{if(!session||submitting)return;setSubmitting(true);const result=createDynamicResult(session,content,type);storage.saveResult(result);nav(`/results/${result.id}`)};useEffect(()=>{if(session&&now>=session.expiresAt)submit('timeout')},[now]); if(!session||!q)return null; const remaining=session.expiresAt-now; const answer=session.answers[session.currentIndex]; const update=(patch:Partial<Answer>)=>{const next={...session,answers:session.answers.map((item,index)=>index===session.currentIndex?{...item,...patch,answeredAt:patch.choiceId?Date.now():item.answeredAt}:item)};setSession(next);storage.saveSession(next)}; return <><Layout user={auth.current()!}><div className="exam-screen"><div className="exam-head"><div><p className="exam-product">設問：{session.currentIndex+1}</p><h1>セクション：体験版</h1></div><div className={`timer ${remaining<300000?'warning':''}`}><span>◷ 残り時間：</span><strong>{fmt(remaining)}</strong></div></div><div className="exam-greenbar"><span>試験：{content.exam.name}（体験版）</span><b>受験者名：{auth.current()!.displayName}</b></div><div className="exam-layout"><aside className="question-nav"><h3>設問一覧</h3><div className="number-grid">{content.questions.map((item,index)=><button key={item.id} className={`${index===session.currentIndex?'current ':''}${session.answers[index].choiceId?'answered ':''}${session.answers[index].markedForReview?'review':''}`} onClick={()=>{const next={...session,currentIndex:index};setSession(next);storage.saveSession(next)}}>{index+1}</button>)}</div><p className="legend"><span className="dot answered"></span>解答済み　<span className="dot review"></span>見直し</p><button className="secondary full" onClick={()=>submit('manual')} disabled={submitting}>試験を終了する</button></aside><section className="question"><div className="question-meta"><span>問題 {session.currentIndex+1}</span></div><h2>{q.questionText}</h2><div className="choices">{q.choices.map(choice=><button key={choice.id} className={answer.choiceId===choice.id?'selected':''} onClick={()=>update({choiceId:choice.id})}><span>{choice.id}</span>{choice.text}</button>)}</div><label className="review-check"><input type="checkbox" checked={answer.markedForReview} onChange={event=>update({markedForReview:event.target.checked})}/> 後で見直す</label><div className="question-actions"><button className="secondary" disabled={session.currentIndex===0} onClick={()=>{const next={...session,currentIndex:session.currentIndex-1};setSession(next);storage.saveSession(next)}}>戻る</button>{session.currentIndex<content.questions.length-1?<button className="primary" onClick={()=>{const next={...session,currentIndex:session.currentIndex+1};setSession(next);storage.saveSession(next)}}>次へ</button>:<button className="primary" onClick={()=>submit('manual')} disabled={submitting}>終了</button>}</div></section></div></div></Layout></> }
-function Submit() { const nav=useNavigate(); const {examId}=useParams(); const content=getExamContent(examId); const session=storage.getSession(); if(!content||!session)return <Navigate to="/dashboard" replace/>; const unanswered=session.answers.filter(answer=>!answer.choiceId).length; const confirm=()=>{const result=createDynamicResult(session,content,'manual');storage.saveResult(result);nav(`/results/${result.id}`)}; return <Layout user={auth.current()!} title="提出確認"><div className="instruction"><h2>回答を提出しますか？</h2><p>提出後は回答を変更できません。内容を確認してから提出してください。</p><div className="summary-grid"><div><strong>{session.answers.length-unanswered}</strong><span>回答済み</span></div><div><strong>{unanswered}</strong><span>未回答</span></div><div><strong>{session.answers.filter(answer=>answer.markedForReview).length}</strong><span>見直し</span></div></div><div className="actions"><button className="secondary" onClick={()=>nav(`/exam/${content.exam.id}/take`)}>試験に戻る</button><button className="primary" onClick={confirm}>回答を提出する</button></div></div></Layout> }
+function StartConfirmation() {
+  const nav = useNavigate()
+  const { examId } = useParams()
+  const content = getExamContent(examId)
+  const user = auth.current()!
+  const [starting, setStarting] = useState(false)
+  const [error, setError] = useState('')
+  if (!content) return <Navigate to="/dashboard" replace />
+  const begin = async () => {
+    if (starting) return
+    setStarting(true)
+    setError('')
+    const now = Date.now()
+    try {
+      const session = await storage.startExam({
+        examId: content.exam.id,
+        userId: user.id,
+        answers: content.questions.map(question => ({ questionId: question.id, markedForReview: false, startedAt: now })),
+        currentIndex: 0,
+        startedAt: now,
+        expiresAt: now + content.exam.durationMinutes * 60000
+      })
+      nav(`/exam/${content.exam.id}/take`)
+      if (session.startedAt !== now) storage.saveSession(session)
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason)
+      setError(message.includes('already been submitted') ? 'この模試は受験済みです。再受験できません。' : `受験を開始できませんでした: ${message}`)
+      setStarting(false)
+    }
+  }
+  return <div className="confirmation-page"><section className="confirmation-window" role="dialog" aria-labelledby="confirmation-title"><h1 id="confirmation-title">試験内容の確認</h1><div className="confirmation-body"><div className="confirmation-info"><p><span>ログインID：</span>{user.id}</p><p><span>受験者名：</span>{user.displayName}</p><p><span>試験名：</span>{content.exam.name}（体験版）</p><p><span>実施年月：</span>{content.exam.period}</p><p><span>言語：</span>Japanese</p></div><p className="confirmation-message">上記の内容が正しければ「確認」を、<br/>誤りがあれば「キャンセル」をクリックしてください。</p>{error&&<p className="error">{error}</p>}<div className="confirmation-actions"><button className="confirm-button" onClick={()=>void begin()} disabled={starting}>{starting?'開始中…':'✓　確認'}</button><button className="cancel-button" onClick={()=>nav(`/exam/${content.exam.id}/instructions`)}>×&nbsp; キャンセル</button></div></div></section></div>
+}
+function Take() {
+  const nav = useNavigate()
+  const { examId } = useParams()
+  const content = getExamContent(examId)
+  const [session, setSession] = useState<ExamSession | null>(storage.getSession())
+  const [now, setNow] = useState(Date.now())
+  const [submitting, setSubmitting] = useState(false)
+  const [submissionError, setSubmissionError] = useState('')
+  if (!content) return <Navigate to="/dashboard" replace />
+  const question = session ? content.questions[session.currentIndex] : null
+  useEffect(() => {
+    if (!session || session.examId !== content.exam.id) {
+      nav('/dashboard')
+      return
+    }
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [session, content.exam.id, nav])
+  const submit = async (type: 'manual' | 'timeout') => {
+    if (!session || submitting) return
+    setSubmitting(true)
+    setSubmissionError('')
+    const result = createDynamicResult(session, content, type)
+    try {
+      await storage.saveResult(result)
+      nav(`/results/${result.id}`)
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason)
+      setSubmissionError(`提出を保存できませんでした: ${message}`)
+      setSubmitting(false)
+    }
+  }
+  useEffect(() => {
+    if (session && now >= session.expiresAt && !submissionError) void submit('timeout')
+  }, [now, submissionError])
+  if (!session || !question) return null
+  const remaining = session.expiresAt - now
+  const answer = session.answers[session.currentIndex]
+  const update = (patch: Partial<Answer>) => {
+    const next = {
+      ...session,
+      answers: session.answers.map((item, index) => index === session.currentIndex
+        ? { ...item, ...patch, answeredAt: patch.choiceId ? Date.now() : item.answeredAt }
+        : item)
+    }
+    setSession(next)
+    storage.saveSession(next)
+  }
+  const moveTo = (index: number) => {
+    const next = { ...session, currentIndex: index }
+    setSession(next)
+    storage.saveSession(next)
+  }
+  return <Layout user={auth.current()!}><div className="exam-screen"><div className="exam-head"><div><p className="exam-product">設問：{session.currentIndex + 1}</p><h1>セクション：体験版</h1></div><div className={`timer ${remaining < 300000 ? 'warning' : ''}`}><span>◷ 残り時間：</span><strong>{fmt(remaining)}</strong></div></div><div className="exam-greenbar"><span>試験：{content.exam.name}（体験版）</span><b>受験者名：{auth.current()!.displayName}</b></div><div className="exam-layout"><aside className="question-nav"><h3>設問一覧</h3><div className="number-grid">{content.questions.map((item, index) => <button key={item.id} className={`${index === session.currentIndex ? 'current ' : ''}${session.answers[index].choiceId ? 'answered ' : ''}${session.answers[index].markedForReview ? 'review' : ''}`} onClick={() => moveTo(index)}>{index + 1}</button>)}</div><p className="legend"><span className="dot answered"></span>解答済み　<span className="dot review"></span>見直し</p><button className="secondary full" onClick={() => void submit('manual')} disabled={submitting}>試験を終了する</button></aside><section className="question"><div className="question-meta"><span>問題 {session.currentIndex + 1}</span></div><h2>{question.questionText}</h2><div className="choices">{question.choices.map(choice => <button key={choice.id} className={answer.choiceId === choice.id ? 'selected' : ''} onClick={() => update({ choiceId: choice.id })}><span>{choice.id}</span>{choice.text}</button>)}</div><label className="review-check"><input type="checkbox" checked={answer.markedForReview} onChange={event => update({ markedForReview: event.target.checked })}/> 後で見直す</label><div className="question-actions"><button className="secondary" disabled={session.currentIndex === 0} onClick={() => moveTo(session.currentIndex - 1)}>戻る</button>{session.currentIndex < content.questions.length - 1 ? <button className="primary" onClick={() => moveTo(session.currentIndex + 1)}>次へ</button> : <button className="primary" onClick={() => void submit('manual')} disabled={submitting}>終了</button>}</div>{submissionError && <p className="error">{submissionError}</p>}</section></div></div></Layout>
+}
+function Submit() {
+  const nav = useNavigate()
+  const { examId } = useParams()
+  const content = getExamContent(examId)
+  const session = storage.getSession()
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+  if (!content || !session) return <Navigate to="/dashboard" replace />
+  const unanswered = session.answers.filter(answer => !answer.choiceId).length
+  const confirm = async () => {
+    if (submitting) return
+    setSubmitting(true)
+    setError('')
+    try {
+      const result = createDynamicResult(session, content, 'manual')
+      await storage.saveResult(result)
+      nav(`/results/${result.id}`)
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason)
+      setError(`提出を保存できませんでした: ${message}`)
+      setSubmitting(false)
+    }
+  }
+  return <Layout user={auth.current()!} title="提出確認"><div className="instruction"><h2>回答を提出しますか？</h2><p>提出後は回答を変更できません。内容を確認してから提出してください。</p><div className="summary-grid"><div><strong>{session.answers.length - unanswered}</strong><span>回答済み</span></div><div><strong>{unanswered}</strong><span>未回答</span></div><div><strong>{session.answers.filter(answer => answer.markedForReview).length}</strong><span>見直し</span></div></div>{error && <p className="error">{error}</p>}<div className="actions"><button className="secondary" onClick={() => nav(`/exam/${content.exam.id}/take`)}>試験に戻る</button><button className="primary" onClick={() => void confirm()} disabled={submitting}>{submitting ? '提出中…' : '回答を提出する'}</button></div></div></Layout>
+}
 function Results() { const user=auth.current()!; const result=storage.result(useParams().resultId!,user.id); if(!result)return <Navigate to="/dashboard" replace/>; const content=getExamContent(result.examId,true); return <div className="completion-terminal"><section className="completion-window"><header><span>CBT体験版</span><span>{content?.exam.name||result.examId}</span><span>受験者：{user.id}</span></header><div className="completion-title">試験終了</div><div className="completion-body"><div className="completion-icon">✓</div><h1>お疲れ様でした。</h1><p className="completion-copy">試験は終了しました。<br/>採点結果は運営側で確認後、必要に応じてご案内します。</p><div className="completion-divider"></div><p className="completion-note">この画面を閉じても問題ありません。</p><Link className="completion-exit" to="/dashboard">終了</Link></div><footer>試験システム　|　{result.examPeriod}</footer></section></div> }
 function AdminHeader(){const nav=useNavigate();const unread=adminNotifications.unreadResultIds().length;return <header><strong>AVIATION CBT / ADMIN</strong><nav><Link to="/admin">新着結果{unread>0&&<b className="admin-unread-count">{unread}</b>}</Link><Link to="/admin/exams">模試作成</Link><Link to="/admin/students">生徒一覧</Link><Link to="/admin/candidates">受験者管理</Link><span>管理者</span><button className="link-button" onClick={()=>{adminAuth.logout();nav('/admin/login')}}>ログアウト</button></nav></header>}
 function AdminInbox(){const results=storage.allResults();const unreadIds=new Set(adminNotifications.unreadResultIds());const nav=useNavigate();return <div className="admin-page"><AdminHeader/><main><p className="eyebrow">ADMIN CONSOLE</p><h1>管理者トップ</h1><p className="muted">受験結果、模試、アカウントを管理できます。</p><nav className="admin-dashboard-links" aria-label="管理者メニュー"><Link to="/admin"><strong>新着受験結果</strong><span>{unreadIds.size}件の未読結果を確認</span></Link><Link to="/admin/exams"><strong>模試作成・配信管理</strong><span>CSV取込と公開状態を管理</span></Link><Link to="/admin/students"><strong>生徒一覧・成績</strong><span>生徒別・月別の結果を確認</span></Link></nav><section className="admin-inbox-section"><h2>新着の受験結果</h2><p className="muted">結果を開くと既読になり、ハイライトが解除されます。</p>{results.length===0?<div className="empty">まだ受験結果がありません。</div>:<div className="admin-inbox">{results.map(result=><button className={`admin-inbox-item ${unreadIds.has(result.id)?'unread':''}`} key={result.id} onClick={()=>{adminNotifications.markResultAsRead(result.id);nav('/admin/students')}}><span className="admin-inbox-status">{unreadIds.has(result.id)?'新着':'既読'}</span><strong>{result.userId}</strong><span>{result.examPeriod||exam.period}</span><span>{new Date(result.submittedAt).toLocaleString('ja-JP')}</span><b>{result.score}点</b></button>)}</div>}</section></main></div>}

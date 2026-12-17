@@ -144,15 +144,27 @@ export const adminNotifications = {
 
 export const storage = {
   getSession: () => read<ExamSession | null>(storageKeys.session, null),
+  async startExam(session: ExamSession): Promise<ExamSession> {
+    if (!supabase) {
+      storage.saveSession(session)
+      return session
+    }
+    const { data, error } = await supabase.rpc('start_exam', {
+      p_exam_id: session.examId,
+      p_session: session
+    })
+    if (error) throw error
+    const savedSession = data as ExamSession
+    localStorage.setItem(storageKeys.session, JSON.stringify(savedSession))
+    return savedSession
+  },
   saveSession(session: ExamSession) {
     localStorage.setItem(storageKeys.session, JSON.stringify(session))
     if (supabase) {
-      void supabase.from('exam_sessions').upsert({
-        user_id: session.userId,
-        exam_id: session.examId,
-        session,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'user_id,exam_id' }).then(({ error }) => {
+      void supabase.rpc('save_exam_session', {
+        p_exam_id: session.examId,
+        p_session: session
+      }).then(({ error }) => {
         if (error) window.alert(`受験状態をクラウドに保存できませんでした: ${error.message}`)
       })
     }
@@ -203,19 +215,14 @@ export const storage = {
     const managedExam = storage.exams().find(item => item.exam.id === id)
     if (managedExam) storage.saveExam({ ...managedExam, status, updatedAt: Date.now() })
   },
-  saveResult(result: ExamResult) {
+  async saveResult(result: ExamResult) {
+    if (supabase) {
+      const { error } = await supabase.rpc('submit_exam', { p_result: result })
+      if (error) throw error
+    }
     const allResults = read<ExamResult[]>(storageKeys.results, [])
     localStorage.setItem(storageKeys.results, JSON.stringify([result, ...allResults]))
     storage.clearSession()
-    if (supabase) {
-      void supabase.from('exam_results').upsert({
-        id: result.id,
-        user_id: result.userId,
-        result
-      }).then(({ error }) => {
-        if (error) window.alert(`受験結果をクラウドに保存できませんでした: ${error.message}`)
-      })
-    }
   },
   mergeResults(results: ExamResult[]) {
     const existing = read<ExamResult[]>(storageKeys.results, [])
