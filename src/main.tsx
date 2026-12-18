@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { exam, questions } from './data'
 import { adminAuth, adminNotifications, auth, cloudAuth, storage } from './services'
 import { isSupabaseConfigured, supabase } from './supabase'
@@ -30,10 +30,382 @@ function LegacyTake() { const nav=useNavigate(); const [session,setSession]=useS
 function LegacySubmit() { const nav=useNavigate(); const session=storage.getSession(); if(!session)return <Navigate to="/dashboard" replace/>; const unanswered=session.answers.filter(a=>!a.choiceId).length; const confirm=()=>{const result=createResult(session,'manual');storage.saveResult(result);nav(`/results/${result.id}`)}; return <Layout user={auth.current()!} title="提出確認"><div className="instruction"><h2>回答を提出しますか？</h2><p>提出後は回答を変更できません。内容を確認してから提出してください。</p><div className="summary-grid"><div><strong>{session.answers.length-unanswered}</strong><span>回答済み</span></div><div><strong>{unanswered}</strong><span>未回答</span></div><div><strong>{session.answers.filter(a=>a.markedForReview).length}</strong><span>見直し</span></div></div>{unanswered>0&&<p className="error">未回答の問題が{unanswered}問あります。このまま提出できます。</p>}<div className="actions"><button className="secondary" onClick={()=>nav(`/exam/${exam.id}/take`)}>試験に戻る</button><button className="primary" onClick={confirm}>回答を提出する</button></div></div></Layout> }
 function LegacyResults() { const user=auth.current()!; const result=storage.result(useParams().resultId!,user.id); if(!result)return <Navigate to="/dashboard" replace/>; return <div className="completion-terminal"><section className="completion-window"><header><span>CBT体験版</span><span>{exam.name}</span><span>受験者：{user.id}</span></header><div className="completion-title">試験終了</div><div className="completion-body"><div className="completion-icon">✓</div><h1>お疲れ様でした。</h1><p className="completion-copy">試験は終了しました。<br/>採点結果は運営側で確認後、必要に応じてご案内します。</p><div className="completion-divider"></div><p className="completion-note">この画面を閉じても問題ありません。</p><Link className="completion-exit" to="/dashboard">終了</Link></div><footer>試験システム　|　{exam.period}</footer></section></div> }
 function History(){const user=auth.current()!;const results=storage.results(user.id);return <Layout user={user} title="受験履歴"><p className="muted">受験履歴を確認できます。</p>{results.length===0?<div className="empty">まだ受験履歴がありません。<br/><Link to="/dashboard">模試を受験する</Link></div>:<div className="history-table"><div className="history-row history-head"><span>受験日</span><span>模試名</span><span>受験状況</span></div>{results.map(r=><div className="history-row history-private" key={r.id}><span>{new Date(r.submittedAt).toLocaleString('ja-JP')}</span><span>{exam.name}</span><strong>受験済み</strong></div>)}</div>}</Layout>}
-function AdminLogin(){const nav=useNavigate();const [id,setId]=useState('');const [pw,setPw]=useState('');const [error,setError]=useState('');const [loading,setLoading]=useState(false);return <div className="login-page admin-login"><div className="login-panel"><p className="eyebrow">AVIATION CBT / ADMIN</p><h1>管理者ログイン</h1><p className="lead">受験結果の確認・分析</p><form onSubmit={async e=>{e.preventDefault();setLoading(true);const ok=await adminAuth.loginAsync(id,pw);setLoading(false);if(ok)nav('/admin');else setError('管理者IDまたはパスワードが正しくありません。')}}><label>管理者ID<input value={id} onChange={e=>setId(e.target.value)} autoComplete="username"/></label><label>パスワード<input type="password" value={pw} onChange={e=>setPw(e.target.value)} autoComplete="current-password"/></label>{error&&<p className="error">{error}</p>}<button className="primary full" disabled={loading}>{loading?'確認中…':'ログインする'}</button></form>{!isSupabaseConfigured&&<p className="hint">開発用アカウント：admin / admin1234</p>}</div></div>}
-type CandidateProfile = { id: string; candidate_id: string; display_name: string; is_active: boolean; created_at: string }
-function AdminCandidates(){const [profiles,setProfiles]=useState<CandidateProfile[]>([]);const [candidateId,setCandidateId]=useState('');const [displayName,setDisplayName]=useState('');const [password,setPassword]=useState('');const [message,setMessage]=useState('');const [loading,setLoading]=useState(false);const load=async()=>{if(!supabase)return;const {data,error}=await supabase.from('candidate_profiles').select('id,candidate_id,display_name,is_active,created_at').order('created_at',{ascending:false});if(error)setMessage(error.message);else setProfiles(data||[])};useEffect(()=>{void load()},[]);const save=async(event:React.FormEvent)=>{event.preventDefault();if(!supabase)return;setLoading(true);setMessage('');const {error}=await supabase.functions.invoke('admin-candidate',{body:{action:'create',candidateId,displayName,password,isActive:true}});setLoading(false);if(error){setMessage(error.message);return}setCandidateId('');setDisplayName('');setPassword('');setMessage('受験者アカウントを作成しました。');void load()};const toggle=async(profile:CandidateProfile)=>{if(!supabase)return;const {error}=await supabase.functions.invoke('admin-candidate',{body:{action:'update',id:profile.id,candidateId:profile.candidate_id,displayName:profile.display_name,isActive:!profile.is_active}});if(error)setMessage(error.message);else void load()};const resetPassword=async(profile:CandidateProfile)=>{const nextPassword=window.prompt(`${profile.candidate_id} の新しいパスワード（8文字以上）`);if(!nextPassword||!supabase)return;const {error}=await supabase.functions.invoke('admin-candidate',{body:{action:'update',id:profile.id,candidateId:profile.candidate_id,displayName:profile.display_name,password:nextPassword,isActive:profile.is_active}});setMessage(error?error.message:'パスワードを再設定しました。')};return <div className="admin-page"><AdminHeader/><main><Link className="admin-back-link" to="/admin">← トップに戻る</Link><p className="eyebrow">ADMIN CONSOLE / CANDIDATES</p><h1>受験者アカウント管理</h1><p className="muted">管理者だけが受験者アカウントを作成し、有効・無効を切り替えられます。パスワードはSupabase Authに保存されます。</p>{!isSupabaseConfigured?<div className="notice">Supabaseの環境変数が未設定です。.env.localを設定してから利用してください。</div>:<><section className="exam-import-panel"><h2>新しい受験者を登録</h2><form className="exam-form-grid" onSubmit={save}><label>受験者ID<input required minLength={4} maxLength={40} pattern="[A-Za-z0-9_-]+" value={candidateId} onChange={event=>setCandidateId(event.target.value)}/></label><label>表示名<input required value={displayName} onChange={event=>setDisplayName(event.target.value)}/></label><label>初期パスワード<input required minLength={8} type="password" value={password} onChange={event=>setPassword(event.target.value)}/></label><button className="primary" disabled={loading}>{loading?'登録中…':'受験者を登録'}</button></form>{message&&<p className="admin-feedback">{message}</p>}</section><section className="managed-exams"><h2>受験者一覧</h2>{profiles.length===0?<div className="empty">受験者アカウントはまだありません。</div>:profiles.map(profile=><article className="managed-exam" key={profile.id}><div><strong>{profile.candidate_id}</strong><span>{profile.display_name} / 登録 {new Date(profile.created_at).toLocaleDateString('ja-JP')}</span></div><b className={profile.is_active?'status-published':'status-unpublished'}>{profile.is_active?'有効':'無効'}</b><div className="managed-exam-actions"><button onClick={()=>void resetPassword(profile)}>パスワード再設定</button><button onClick={()=>void toggle(profile)}>{profile.is_active?'無効にする':'有効にする'}</button></div></article>)}</section></>}</main></div>}
+function AdminLogin() {
+  const nav = useNavigate()
+  const [id, setId] = useState('')
+  const [pw, setPw] = useState('')
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [recoveryMode, setRecoveryMode] = useState(false)
+  const login = async (event: React.FormEvent) => {
+    event.preventDefault()
+    setLoading(true)
+    setError('')
+    const ok = await adminAuth.loginAsync(id, pw)
+    setLoading(false)
+    if (ok) nav('/admin')
+    else setError('管理者IDまたはパスワードが正しくありません。')
+  }
+  const sendRecovery = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!supabase) {
+      setError('パスワード再設定にはSupabaseの設定が必要です。')
+      return
+    }
+    if (!id.trim()) {
+      setError('管理者ID（メールアドレス）を入力してください。')
+      return
+    }
+    setLoading(true)
+    setError('')
+    const { error: recoveryError } = await supabase.auth.resetPasswordForEmail(id.trim(), {
+      redirectTo: window.location.origin
+    })
+    setLoading(false)
+    if (recoveryError) setError(recoveryError.message)
+    else setMessage('登録されている場合、パスワード再設定メールを送信しました。メール内のリンクを開いて新しいパスワードを設定してください。')
+  }
+  return <div className="login-page admin-login"><div className="login-panel">
+    <p className="eyebrow">AVIATION CBT / ADMIN</p>
+    <h1>{recoveryMode ? 'パスワード再設定' : '管理者ログイン'}</h1>
+    <p className="lead">{recoveryMode ? '管理者メールアドレスに再設定リンクを送信します。' : '受験結果の確認・分析'}</p>
+    {recoveryMode ? <form onSubmit={sendRecovery}>
+      <label>管理者ID（メールアドレス）<input type="email" required value={id} onChange={event => setId(event.target.value)} autoComplete="username"/></label>
+      {error && <p className="error">{error}</p>}
+      {message && <p className="admin-feedback">{message}</p>}
+      <button className="primary full" disabled={loading}>{loading ? '送信中…' : '再設定メールを送信'}</button>
+      <button className="admin-recovery-link" type="button" onClick={() => { setRecoveryMode(false); setError(''); setMessage('') }}>ログインに戻る</button>
+    </form> : <form onSubmit={login}>
+      <label>管理者ID<input value={id} onChange={event => setId(event.target.value)} autoComplete="username"/></label>
+      <label>パスワード<input type="password" value={pw} onChange={event => setPw(event.target.value)} autoComplete="current-password"/></label>
+      {error && <p className="error">{error}</p>}
+      <button className="primary full" disabled={loading}>{loading ? '確認中…' : 'ログインする'}</button>
+      {isSupabaseConfigured && <button className="admin-recovery-link" type="button" onClick={() => { setRecoveryMode(true); setError('') }}>パスワードを忘れた場合</button>}
+    </form>}
+    {!isSupabaseConfigured && <p className="hint">開発用アカウント：admin / admin1234</p>}
+  </div></div>
+}
+const adminRecoveryFlag = 'aviation-cbt-admin-password-recovery'
+function AdminRecoveryRedirect() {
+  const nav = useNavigate()
+  useEffect(() => {
+    if (!supabase) return
+    const urlHasRecoveryType = new URLSearchParams(window.location.search).get('type') === 'recovery'
+      || new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery'
+    if (urlHasRecoveryType) {
+      sessionStorage.setItem(adminRecoveryFlag, 'true')
+      nav('/admin/reset-password', { replace: true })
+    }
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') {
+        sessionStorage.setItem(adminRecoveryFlag, 'true')
+        nav('/admin/reset-password', { replace: true })
+      }
+    })
+    return () => subscription.unsubscribe()
+  }, [nav])
+  return null
+}
+function AdminPasswordReset() {
+  const nav = useNavigate()
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [ready, setReady] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    let active = true
+    const client = supabase
+    if (!client) {
+      setError('Supabaseの設定が必要です。')
+      setLoading(false)
+      return
+    }
+    const checkSession = async () => {
+      if (sessionStorage.getItem(adminRecoveryFlag) !== 'true') {
+        if (active) setError('有効な再設定リンクから開いてください。')
+        setLoading(false)
+        return
+      }
+      const { data, error: sessionError } = await client.auth.getSession()
+      if (!active) return
+      if (sessionError) setError(sessionError.message)
+      else if (!data.session) setError('再設定セッションの有効期限が切れています。もう一度メールを送信してください。')
+      else {
+        const { data: userData, error: userError } = await client.auth.getUser()
+        if (!active) return
+        if (userError) setError(userError.message)
+        else if (userData.user?.app_metadata?.role !== 'admin') setError('この再設定リンクは管理者アカウント用ではありません。')
+        else {
+          setError('')
+          setReady(true)
+        }
+      }
+      setLoading(false)
+    }
+    const { data: { subscription } } = client.auth.onAuthStateChange(event => {
+      if (event === 'PASSWORD_RECOVERY') {
+        sessionStorage.setItem(adminRecoveryFlag, 'true')
+        setLoading(true)
+        window.setTimeout(() => { void checkSession() }, 0)
+      }
+    })
+    void checkSession()
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [])
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return
+    if (password.length < 12) {
+      setError('パスワードは12文字以上で設定してください。')
+      return
+    }
+    if (password !== confirmation) {
+      setError('確認用パスワードが一致しません。')
+      return
+    }
+    setLoading(true)
+    setError('')
+    const { error: updateError } = await supabase.auth.updateUser({ password })
+    if (updateError) {
+      setError(updateError.message)
+      setLoading(false)
+      return
+    }
+    sessionStorage.removeItem(adminRecoveryFlag)
+    setReady(false)
+    setMessage('パスワードを変更しました。新しいパスワードでログインしてください。')
+    await adminAuth.logout()
+    setLoading(false)
+  }
+  return <div className="login-page admin-login"><div className="login-panel">
+    <p className="eyebrow">AVIATION CBT / ADMIN</p>
+    <h1>新しいパスワード</h1>
+    {loading && !ready ? <p className="muted">再設定リンクを確認しています…</p> : ready ? <form onSubmit={submit}>
+      <label>新しいパスワード<input type="password" required minLength={12} value={password} onChange={event => setPassword(event.target.value)} autoComplete="new-password"/></label>
+      <label>新しいパスワード（確認）<input type="password" required minLength={12} value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="new-password"/></label>
+      <p className="hint">12文字以上を設定してください。</p>
+      {error && <p className="error">{error}</p>}
+      <button className="primary full" disabled={loading}>{loading ? '変更中…' : 'パスワードを変更'}</button>
+    </form> : <>
+      {error && <p className="error">{error}</p>}
+      {message && <p className="admin-feedback">{message}</p>}
+      <Link className="primary full admin-reset-login-link" to="/admin/login">管理者ログインへ</Link>
+    </>}
+  </div></div>
+}
+function AdminAccountSettings() {
+  const [currentEmail, setCurrentEmail] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
+  useEffect(() => {
+    let active = true
+    const load = async () => {
+      if (!supabase) {
+        setError('Supabaseの設定が必要です。')
+        return
+      }
+      const { data, error: userError } = await supabase.auth.getUser()
+      if (!active) return
+      if (userError) setError(userError.message)
+      else if (data.user?.app_metadata?.role !== 'admin') setError('管理者セッションを確認できません。再ログインしてください。')
+      else setCurrentEmail(data.user.email || '')
+    }
+    void load()
+    return () => { active = false }
+  }, [])
+  const updateCredentials = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return
+    const email = newEmail.trim()
+    if (!email && !newPassword) {
+      setError('新しいメールアドレスまたはパスワードを入力してください。')
+      return
+    }
+    if (newPassword && newPassword.length < 12) {
+      setError('新しいパスワードは12文字以上で設定してください。')
+      return
+    }
+    if (newPassword && newPassword !== confirmation) {
+      setError('確認用パスワードが一致しません。')
+      return
+    }
+    setLoading(true)
+    setError('')
+    setMessage('')
+    const { data, error: userError } = await supabase.auth.getUser()
+    if (userError || data.user?.app_metadata?.role !== 'admin') {
+      setError(userError?.message || '管理者セッションを確認できません。再ログインしてください。')
+      setLoading(false)
+      return
+    }
+    const updates: { email?: string; password?: string } = {}
+    if (email && email !== currentEmail) updates.email = email
+    if (newPassword) updates.password = newPassword
+    if (Object.keys(updates).length === 0) {
+      setError('変更内容がありません。')
+      setLoading(false)
+      return
+    }
+    const { error: updateError } = await supabase.auth.updateUser(updates)
+    if (updateError) {
+      setError(updateError.message)
+      setLoading(false)
+      return
+    }
+    setNewEmail('')
+    setNewPassword('')
+    setConfirmation('')
+    setMessage(updates.email && updates.password
+      ? 'パスワードを変更しました。メールアドレスは確認完了後に切り替わります。'
+      : updates.email
+        ? 'メールアドレスの変更確認メールを送信しました。確認が完了するまでは現在のメールアドレスでログインしてください。'
+        : 'パスワードを変更しました。次回から新しいパスワードでログインしてください。')
+    setLoading(false)
+  }
+  return <div className="admin-page"><AdminHeader/><main>
+    <Link className="admin-back-link" to="/admin">← 管理者トップ</Link>
+    <p className="eyebrow">ADMIN CONSOLE / ACCOUNT</p>
+    <h1>管理者アカウント設定</h1>
+    <p className="muted">現在のログイン情報を変更します。新しいパスワードはここで入力し、チャットには送らないでください。</p>
+    <section className="exam-import-panel admin-account-panel">
+      <form className="admin-account-form" onSubmit={updateCredentials}>
+        <label>現在の管理者ID（メールアドレス）<input value={currentEmail} readOnly/></label>
+        <label>新しい管理者ID（メールアドレス）<input type="email" value={newEmail} onChange={event => setNewEmail(event.target.value)} autoComplete="email"/></label>
+        <label>新しいパスワード<input type="password" minLength={12} value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password"/></label>
+        <label>新しいパスワード（確認）<input type="password" minLength={12} value={confirmation} onChange={event => setConfirmation(event.target.value)} autoComplete="new-password"/></label>
+        <p className="hint">変更する項目だけ入力してください。メール変更は確認メールの承認後に反映されます。パスワードは12文字以上です。</p>
+        {error && <p className="error">{error}</p>}
+        {message && <p className="admin-feedback">{message}</p>}
+        <button className="primary" disabled={loading}>{loading ? '更新中…' : '変更を保存'}</button>
+      </form>
+    </section>
+  </main></div>
+}
+type CandidateProfile = { id: string; candidate_id: string; display_name: string; contact_email: string | null; is_active: boolean; created_at: string }
+function AdminCandidates() {
+  const [profiles, setProfiles] = useState<CandidateProfile[]>([])
+  const [candidateId, setCandidateId] = useState('')
+  const [displayName, setDisplayName] = useState('')
+  const [contactEmail, setContactEmail] = useState('')
+  const [emailDrafts, setEmailDrafts] = useState<Record<string, string>>({})
+  const [password, setPassword] = useState('')
+  const [message, setMessage] = useState('')
+  const [loading, setLoading] = useState(false)
+  const load = async () => {
+    if (!supabase) return
+    const { data, error } = await supabase.from('candidate_profiles')
+      .select('id,candidate_id,display_name,contact_email,is_active,created_at')
+      .order('created_at', { ascending: false })
+    if (error) setMessage(error.message)
+    else {
+      const nextProfiles = data || []
+      setProfiles(nextProfiles)
+      setEmailDrafts(Object.fromEntries(nextProfiles.map(profile => [profile.id, profile.contact_email || ''])))
+    }
+  }
+  useEffect(() => { void load() }, [])
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!supabase) return
+    setLoading(true)
+    setMessage('')
+    const { error } = await supabase.functions.invoke('admin-candidate', {
+      body: { action: 'create', candidateId, displayName, contactEmail, password, isActive: true }
+    })
+    setLoading(false)
+    if (error) {
+      setMessage(error.message)
+      return
+    }
+    setCandidateId('')
+    setDisplayName('')
+    setContactEmail('')
+    setPassword('')
+    setMessage('受験者アカウントを作成しました。')
+    void load()
+  }
+  const updateProfile = async (profile: CandidateProfile, updates: { isActive?: boolean; password?: string; contactEmail?: string }) => {
+    if (!supabase) return
+    const { error } = await supabase.functions.invoke('admin-candidate', {
+      body: {
+        action: 'update',
+        id: profile.id,
+        candidateId: profile.candidate_id,
+        displayName: profile.display_name,
+        contactEmail: updates.contactEmail ?? profile.contact_email,
+        isActive: updates.isActive ?? profile.is_active,
+        password: updates.password
+      }
+    })
+    setMessage(error ? error.message : '受験者情報を更新しました。')
+    if (!error) void load()
+  }
+  const resetPassword = async (profile: CandidateProfile) => {
+    const nextPassword = window.prompt(`${profile.candidate_id} の新しいパスワード（8文字以上）`)
+    if (nextPassword) await updateProfile(profile, { password: nextPassword })
+  }
+  return <div className="admin-page"><AdminHeader/><main>
+    <Link className="admin-back-link" to="/admin">← トップに戻る</Link>
+    <p className="eyebrow">ADMIN CONSOLE / CANDIDATES</p>
+    <h1>受験者アカウント管理</h1>
+    <p className="muted">受験者IDはログイン用、メールアドレスは連絡用です。メールアドレスは任意で登録できます。</p>
+    {!isSupabaseConfigured ? <div className="notice">Supabaseの環境変数が未設定です。.env.localを設定してから利用してください。</div> : <>
+      <section className="exam-import-panel">
+        <h2>新しい受験者を登録</h2>
+        <form className="exam-form-grid" onSubmit={save}>
+          <label>受験者ID<input required minLength={4} maxLength={40} pattern="[A-Za-z0-9_-]+" value={candidateId} onChange={event => setCandidateId(event.target.value)}/></label>
+          <label>表示名<input required value={displayName} onChange={event => setDisplayName(event.target.value)}/></label>
+          <label>メールアドレス<input type="email" value={contactEmail} onChange={event => setContactEmail(event.target.value)}/></label>
+          <label>初期パスワード<input required minLength={8} type="password" value={password} onChange={event => setPassword(event.target.value)}/></label>
+          <button className="primary" disabled={loading}>{loading ? '登録中…' : '受験者を登録'}</button>
+        </form>
+        {message && <p className="admin-feedback">{message}</p>}
+      </section>
+      <section className="managed-exams">
+        <h2>受験者一覧</h2>
+        {profiles.length === 0 ? <div className="empty">受験者アカウントはまだありません。</div> : profiles.map(profile => <article className="managed-exam candidate-profile-row" key={profile.id}>
+          <div><strong>{profile.candidate_id}</strong><span>{profile.display_name} / 登録 {new Date(profile.created_at).toLocaleDateString('ja-JP')}</span></div>
+          <label className="candidate-email-field">メールアドレス<input type="email" value={emailDrafts[profile.id] ?? ''} onChange={event => setEmailDrafts(current => ({ ...current, [profile.id]: event.target.value }))}/></label>
+          <b className={profile.is_active ? 'status-published' : 'status-unpublished'}>{profile.is_active ? '有効' : '無効'}</b>
+          <div className="managed-exam-actions">
+            <button onClick={() => void updateProfile(profile, { contactEmail: emailDrafts[profile.id] || '' })}>メールを保存</button>
+            <button onClick={() => void resetPassword(profile)}>パスワード再設定</button>
+            <button onClick={() => void updateProfile(profile, { isActive: !profile.is_active })}>{profile.is_active ? '無効にする' : '有効にする'}</button>
+          </div>
+        </article>)}
+      </section>
+    </>}
+  </main></div>
+}
 function AdminGuard({children}:{children:React.ReactNode}){return adminAuth.isAuthenticated()?<>{children}</>:<Navigate to="/admin/login" replace/>}
+function useAdminContactEmails() {
+  const [emails, setEmails] = useState<Record<string, string>>({})
+  const [error, setError] = useState('')
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    void supabase.from('candidate_profiles').select('candidate_id,contact_email').then(({ data, error: queryError }) => {
+      if (!active) return
+      if (queryError) {
+        setError(queryError.message)
+        return
+      }
+      setEmails(Object.fromEntries((data || []).map(profile => [profile.candidate_id, profile.contact_email || ''])))
+    })
+    return () => { active = false }
+  }, [])
+  return { emails, error }
+}
 type ExamContent = { exam: Exam; questions: Question[] }
 const getExamContent = (examId: string | undefined, includeUnpublished = false): ExamContent | null => {
   if (!examId) return null
@@ -49,7 +421,7 @@ const createDynamicResult = (session: ExamSession, content: ExamContent, type: '
     const categoryCorrect = categoryQuestions.filter(question => answers[content.questions.indexOf(question)].choiceId === question.correctChoiceId).length
     return { category, correct: categoryCorrect, total: categoryQuestions.length, percentage: Math.round(categoryCorrect / categoryQuestions.length * 100) }
   })
-  return { id: `result-${Date.now()}`, examId: content.exam.id, examPeriod: content.exam.period, userId: session.userId, answers, score: correct * content.exam.pointsPerQuestion, correctCount: correct, unansweredCount: answers.filter(answer => !answer.choiceId).length, submittedAt: Date.now(), startedAt: session.startedAt, submissionType: type, categories }
+  return { id: `result-${Date.now()}`, examId: content.exam.id, examPeriod: content.exam.period, userId: session.userId, answers, questionSnapshot: content.questions.map(({ id, questionText, choices }) => ({ id, questionText, choices })), score: correct * content.exam.pointsPerQuestion, correctCount: correct, unansweredCount: answers.filter(answer => !answer.choiceId).length, submittedAt: Date.now(), startedAt: session.startedAt, submissionType: type, categories }
 }
 function Instructions() { const nav=useNavigate(); const {examId}=useParams(); const content=getExamContent(examId); const [ok,setOk]=useState(false); if(!content)return <Navigate to="/dashboard" replace/>; return <div className="instruction-terminal"><section className="instruction-window"><div className="instruction-head"><span>試験：{content.exam.name}（体験版）</span><b>受験者名：{auth.current()!.displayName}</b></div><div className="instruction-body"><div className="instruction-content"><h1>{content.exam.name}（体験版）</h1><p>この試験は {content.questions.length} 問で構成されており、制限時間は {content.exam.durationMinutes} 分です。</p><p>下方の「開始」ボタンをクリックして試験を開始してください。</p><h2>受験にあたっての注意事項</h2><ul><li>開始後はタイマーが作動し、制限時間になると自動提出されます。</li><li>問題番号を選択すると、自由に問題を移動できます。</li><li>見直したい問題には、見直しフラグを付けられます。</li><li>ブラウザを閉じたり、戻るボタンを使用したりしないでください。</li><li>未回答の問題があっても提出できます。</li></ul><h2>試験情報</h2><dl><dt>科目</dt><dd>{content.exam.subject}</dd><dt>問題数</dt><dd>{content.questions.length}問</dd><dt>制限時間</dt><dd>{content.exam.durationMinutes}分</dd></dl><label className="instruction-check"><input type="checkbox" checked={ok} onChange={event=>setOk(event.target.checked)}/> 注意事項を確認しました</label></div></div><div className="instruction-footer"><button disabled={!ok} onClick={()=>nav(`/exam/${content.exam.id}/confirm`)}>開始</button></div></section></div> }
 function StartConfirmation() {
@@ -165,8 +537,40 @@ function Submit() {
   return <Layout user={auth.current()!} title="提出確認"><div className="instruction"><h2>回答を提出しますか？</h2><p>提出後は回答を変更できません。内容を確認してから提出してください。</p><div className="summary-grid"><div><strong>{session.answers.length - unanswered}</strong><span>回答済み</span></div><div><strong>{unanswered}</strong><span>未回答</span></div><div><strong>{session.answers.filter(answer => answer.markedForReview).length}</strong><span>見直し</span></div></div>{error && <p className="error">{error}</p>}<div className="actions"><button className="secondary" onClick={() => nav(`/exam/${content.exam.id}/take`)}>試験に戻る</button><button className="primary" onClick={() => void confirm()} disabled={submitting}>{submitting ? '提出中…' : '回答を提出する'}</button></div></div></Layout>
 }
 function Results() { const user=auth.current()!; const result=storage.result(useParams().resultId!,user.id); if(!result)return <Navigate to="/dashboard" replace/>; const content=getExamContent(result.examId,true); return <div className="completion-terminal"><section className="completion-window"><header><span>CBT体験版</span><span>{content?.exam.name||result.examId}</span><span>受験者：{user.id}</span></header><div className="completion-title">試験終了</div><div className="completion-body"><div className="completion-icon">✓</div><h1>お疲れ様でした。</h1><p className="completion-copy">試験は終了しました。<br/>採点結果は運営側で確認後、必要に応じてご案内します。</p><div className="completion-divider"></div><p className="completion-note">この画面を閉じても問題ありません。</p><Link className="completion-exit" to="/dashboard">終了</Link></div><footer>試験システム　|　{result.examPeriod}</footer></section></div> }
-function AdminHeader(){const nav=useNavigate();const unread=adminNotifications.unreadResultIds().length;return <header><strong>AVIATION CBT / ADMIN</strong><nav><Link to="/admin">新着結果{unread>0&&<b className="admin-unread-count">{unread}</b>}</Link><Link to="/admin/exams">模試作成</Link><Link to="/admin/students">生徒一覧</Link><Link to="/admin/candidates">受験者管理</Link><span>管理者</span><button className="link-button" onClick={()=>{adminAuth.logout();nav('/admin/login')}}>ログアウト</button></nav></header>}
-function AdminInbox(){const results=storage.allResults();const unreadIds=new Set(adminNotifications.unreadResultIds());const nav=useNavigate();return <div className="admin-page"><AdminHeader/><main><p className="eyebrow">ADMIN CONSOLE</p><h1>管理者トップ</h1><p className="muted">受験結果、模試、アカウントを管理できます。</p><nav className="admin-dashboard-links" aria-label="管理者メニュー"><Link to="/admin"><strong>新着受験結果</strong><span>{unreadIds.size}件の未読結果を確認</span></Link><Link to="/admin/exams"><strong>模試作成・配信管理</strong><span>CSV取込と公開状態を管理</span></Link><Link to="/admin/students"><strong>生徒一覧・成績</strong><span>生徒別・月別の結果を確認</span></Link></nav><section className="admin-inbox-section"><h2>新着の受験結果</h2><p className="muted">結果を開くと既読になり、ハイライトが解除されます。</p>{results.length===0?<div className="empty">まだ受験結果がありません。</div>:<div className="admin-inbox">{results.map(result=><button className={`admin-inbox-item ${unreadIds.has(result.id)?'unread':''}`} key={result.id} onClick={()=>{adminNotifications.markResultAsRead(result.id);nav('/admin/students')}}><span className="admin-inbox-status">{unreadIds.has(result.id)?'新着':'既読'}</span><strong>{result.userId}</strong><span>{result.examPeriod||exam.period}</span><span>{new Date(result.submittedAt).toLocaleString('ja-JP')}</span><b>{result.score}点</b></button>)}</div>}</section></main></div>}
+function AdminHeader(){const nav=useNavigate();const unread=adminNotifications.unreadResultIds().length;return <header><strong>AVIATION CBT / ADMIN</strong><nav><Link to="/admin">新着結果{unread>0&&<b className="admin-unread-count">{unread}</b>}</Link><Link to="/admin/exams">模試作成</Link><Link to="/admin/students">生徒一覧</Link><Link to="/admin/candidates">受験者管理</Link><Link to="/admin/settings">アカウント設定</Link><span>管理者</span><button className="link-button" onClick={()=>{void adminAuth.logout();nav('/admin/login')}}>ログアウト</button></nav></header>}
+function AdminInbox() {
+  const results = storage.allResults()
+  const unreadIds = new Set(adminNotifications.unreadResultIds())
+  const { emails, error } = useAdminContactEmails()
+  const nav = useNavigate()
+  return <div className="admin-page"><AdminHeader/><main>
+    <p className="eyebrow">ADMIN CONSOLE</p>
+    <h1>管理者トップ</h1>
+    <p className="muted">提出された回答と受験者情報を確認できます。採点はこの画面では行いません。</p>
+    <nav className="admin-dashboard-links" aria-label="管理者メニュー">
+      <Link to="/admin"><strong>新着の回答</strong><span>{unreadIds.size}件の未確認回答</span></Link>
+      <Link to="/admin/exams"><strong>模試作成・配信管理</strong><span>CSV取込と公開状態を管理</span></Link>
+      <Link to="/admin/students"><strong>受験者別の回答</strong><span>受験者IDごとに回答を確認</span></Link>
+    </nav>
+    <section className="admin-inbox-section">
+      <h2>提出一覧</h2>
+      <p className="muted">回答を選ぶと、受験者別の回答一覧に移動します。</p>
+      {error && <p className="error">メールアドレスを取得できませんでした: {error}</p>}
+      {results.length === 0 ? <div className="empty">まだ提出はありません。</div> : <div className="admin-inbox">
+        {results.map(result => <button className={`admin-inbox-item ${unreadIds.has(result.id) ? 'unread' : ''}`} key={result.id} onClick={() => {
+          adminNotifications.markResultAsRead(result.id)
+          nav(`/admin/students?candidateId=${encodeURIComponent(result.userId)}`)
+        }}>
+          <span className="admin-inbox-status">{unreadIds.has(result.id) ? '未確認' : '確認済み'}</span>
+          <strong>{result.userId}</strong>
+          <span>{emails[result.userId] || 'メール未登録'}</span>
+          <span>{result.examPeriod || exam.period}</span>
+          <span>{new Date(result.submittedAt).toLocaleString('ja-JP')}</span>
+        </button>)}
+      </div>}
+    </section>
+  </main></div>
+}
 const parseExamCsv = (csv: string, managedExam: Exam): Question[] => {
   const source = csv.replace(/^\uFEFF/, '').trim()
   const rows: string[][] = []
@@ -220,6 +624,91 @@ const parseExamCsv = (csv: string, managedExam: Exam): Question[] => {
   })
 }
 function AdminExams(){const [managedExams,setManagedExams]=useState(storage.exams());const [name,setName]=useState('');const [period,setPeriod]=useState('2026-11');const [subject,setSubject]=useState('総合基礎テスト');const [duration,setDuration]=useState('15');const [points,setPoints]=useState('10');const [csv,setCsv]=useState('');const [message,setMessage]=useState('');const nav=useNavigate();const importCsv=()=>{try{const draftExam={id:`EXAM-${period}`,name:name||`航空大学校 CBTテスト模試 ${period.replace('-', '年')}月号`,period,subject,questionCount:csv.trim().split(/\r?\n/).filter(Boolean).length-1,durationMinutes:Number(duration),pointsPerQuestion:Number(points),passingScore:0};const questions=parseExamCsv(csv,draftExam);const managedExam:ManagedExam={exam:{...draftExam,questionCount:questions.length},questions,status:'draft',updatedAt:Date.now()};storage.saveExam(managedExam);setManagedExams(storage.exams());setMessage(`${questions.length}問を「公開待ち」で作成しました。`)}catch(error){setMessage(error instanceof Error?error.message:'CSVの読み込みに失敗しました。')}};return <div className="admin-page"><AdminHeader/><main><Link className="admin-back-link" to="/admin">← トップに戻る</Link><p className="eyebrow">ADMIN CONSOLE / EXAMS</p><h1>模試作成・配信管理</h1><p className="muted">CSVから次月の模試を作成し、公開待ち・確認中・公開・非公開を切り替えます。</p><section className="exam-import-panel"><h2>CSVから新しい模試を作成</h2><div className="exam-form-grid"><label>模試名<input value={name} onChange={event=>setName(event.target.value)}/></label><label>対象月<input type="month" value={period} onChange={event=>setPeriod(event.target.value)}/></label><label>科目<input value={subject} onChange={event=>setSubject(event.target.value)}/></label><label>制限時間（分）<input type="number" min="1" value={duration} onChange={event=>setDuration(event.target.value)}/></label><label>1問の点数<input type="number" min="1" value={points} onChange={event=>setPoints(event.target.value)}/></label></div><p className="csv-help">CSV列: id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation</p><textarea value={csv} onChange={event=>setCsv(event.target.value)} placeholder="id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation&#10;001,数学基礎,割合,問題文,10,20,30,40,C,解説"/><div className="actions"><label className="csv-file">CSVファイルを選択<input type="file" accept=".csv,text/csv" onChange={event=>{const file=event.target.files?.[0];if(file){const reader=new FileReader();reader.onload=()=>setCsv(String(reader.result||''));reader.readAsText(file,'UTF-8')}}}/></label><button className="primary" onClick={importCsv} disabled={!csv.trim()}>模試を作成</button></div>{message&&<p className="admin-feedback">{message}</p>}</section><section className="managed-exams"><h2>模試の配信状態</h2>{managedExams.length===0?<div className="empty">まだ作成された模試はありません。</div>:managedExams.map(item=><article className={`managed-exam ${item.status==='published'?'is-published':''}`} key={item.exam.id}><div><strong>{item.exam.name}</strong><span>{item.exam.period} / {item.questions.length}問 / 更新 {new Date(item.updatedAt).toLocaleString('ja-JP')}</span></div><b className={`status-${item.status}`}>{item.status==='draft'?'公開待ち':item.status==='review'?'確認中':item.status==='published'?'配信中':'非公開'}</b><div className="managed-exam-actions"><button onClick={()=>{storage.updateExamStatus(item.exam.id,item.status==='published'?'unpublished':'published');setManagedExams(storage.exams())}}>{item.status==='published'?'公開をやめる':'公開する'}</button><button onClick={()=>{storage.updateExamStatus(item.exam.id,'review');setManagedExams(storage.exams())}}>確認中にする</button></div></article>)}</section></main></div>}
-function Admin(){const results=storage.allResults();const students=[...new Set(results.map(result=>result.userId))];const [selectedUser,setSelectedUser]=useState(students[0]||'');const nav=useNavigate();const studentResults=results.filter(result=>result.userId===selectedUser);const months=[...new Set(studentResults.map(result=>result.examPeriod||exam.period))].sort().reverse();return <div className="admin-page"><AdminHeader/><main><Link className="admin-back-link" to="/admin">← トップに戻る</Link><p className="eyebrow">ADMIN CONSOLE / STUDENTS</p><h1>生徒別受験結果</h1><p className="muted">受験結果がある生徒は自動的に一覧へ登録され、月別に整理されます。</p>{students.length===0?<div className="empty">まだ受験結果がありません。</div>:<div className="admin-layout"><aside className="student-folders"><h2>生徒一覧</h2>{students.map(student=><button className={student===selectedUser?'selected':''} key={student} onClick={()=>setSelectedUser(student)}><strong>{student}</strong><span>{results.filter(result=>result.userId===student).length}件</span></button>)}</aside><section><div className="admin-section-title"><h2>{selectedUser} の結果</h2><span>{studentResults.length}件</span></div><div className="admin-months">{months.map(month=><section className="admin-month" key={month}><h3>{month.replace('-', '年')}月</h3><div className="admin-results">{studentResults.filter(result=>(result.examPeriod||exam.period)===month).map(result=><article className="admin-result" key={result.id}><div className="admin-result-head"><div><strong>{result.userId}</strong><span>{new Date(result.submittedAt).toLocaleString('ja-JP')}</span></div><b>{result.score} / {exam.questionCount*exam.pointsPerQuestion}点</b></div><div className="admin-categories">{result.categories.map(category=><div key={category.category}><span>{category.category}</span><strong>{category.correct*exam.pointsPerQuestion} / {category.total*exam.pointsPerQuestion}点</strong><em>{category.percentage}%</em></div>)}</div><p className="admin-meta">正解 {result.correctCount}問 / 未回答 {result.unansweredCount}問 / {result.submissionType==='timeout'?'時間切れ':'手動提出'}</p></article>)}</div></section>)}</div></section></div>}</main></div>}
-function App(){return <Routes><Route path="/login" element={auth.current()?<Navigate to="/dashboard"/>:<Login/>}/><Route path="/admin/login" element={adminAuth.isAuthenticated()?<Navigate to="/admin"/>:<AdminLogin/>}/><Route path="/admin" element={<AdminGuard><AdminInbox/></AdminGuard>}/><Route path="/admin/exams" element={<AdminGuard><AdminExams/></AdminGuard>}/><Route path="/admin/students" element={<AdminGuard><Admin/></AdminGuard>}/><Route path="/admin/candidates" element={<AdminGuard><AdminCandidates/></AdminGuard>}/><Route path="/dashboard" element={<Guard><Dashboard/></Guard>}/><Route path="/exam/:examId/instructions" element={<Guard><Instructions/></Guard>}/><Route path="/exam/:examId/confirm" element={<Guard><StartConfirmation/></Guard>}/><Route path="/exam/:examId/take" element={<Guard><Take/></Guard>}/><Route path="/exam/:examId/submit" element={<Guard><Submit/></Guard>}/><Route path="/results/:resultId" element={<Guard><Results/></Guard>}/><Route path="/history" element={<Guard><History/></Guard>}/><Route path="*" element={<Navigate to={auth.current()?'/dashboard':'/login'} replace/>}/></Routes>}
+function Admin() {
+  const results = storage.allResults()
+  const students = [...new Set(results.map(result => result.userId))]
+  const [searchParams] = useSearchParams()
+  const requestedUser = searchParams.get('candidateId') || ''
+  const [selectedUser, setSelectedUser] = useState(students.includes(requestedUser) ? requestedUser : students[0] || '')
+  const { emails, error } = useAdminContactEmails()
+  const studentResults = results.filter(result => result.userId === selectedUser)
+  return <div className="admin-page"><AdminHeader/><main>
+    <Link className="admin-back-link" to="/admin">← トップに戻る</Link>
+    <p className="eyebrow">ADMIN CONSOLE / ANSWERS</p>
+    <h1>受験者別の回答</h1>
+    <p className="muted">回答内容を確認して手動で採点してください。この画面では採点・変更はできません。</p>
+    {error && <p className="error">メールアドレスを取得できませんでした: {error}</p>}
+    {students.length === 0 ? <div className="empty">まだ回答はありません。</div> : <div className="admin-layout">
+      <aside className="student-folders">
+        <h2>受験者ID</h2>
+        {students.map(student => <button className={student === selectedUser ? 'selected' : ''} key={student} onClick={() => setSelectedUser(student)}>
+          <strong>{student}</strong>
+          <span>{emails[student] || 'メール未登録'}</span>
+          <span>{results.filter(result => result.userId === student).length}件</span>
+        </button>)}
+      </aside>
+      <section>
+        <div className="admin-section-title">
+          <div><h2>{selectedUser}</h2><span>{emails[selectedUser] || 'メール未登録'}</span></div>
+          <span>{studentResults.length}件</span>
+        </div>
+        <div className="admin-months">
+          {studentResults.map(result => {
+            const content = getExamContent(result.examId, true)
+            const questionsById = new Map((result.questionSnapshot || content?.questions || []).map(question => [question.id, question]))
+            return <article className="admin-result" key={result.id}>
+              <div className="admin-result-head">
+                <div><strong>{result.examPeriod || exam.period}</strong><span>{new Date(result.submittedAt).toLocaleString('ja-JP')}</span></div>
+                <span>{result.submissionType === 'timeout' ? '時間切れ提出' : '手動提出'}</span>
+              </div>
+              <details className="admin-answer-details">
+                <summary>回答を表示（{result.answers.length}問）</summary>
+                <ol className="admin-answer-list">
+                  {result.answers.map((answer, index) => {
+                    const question = questionsById.get(answer.questionId)
+                    const choice = question?.choices.find(item => item.id === answer.choiceId)
+                    return <li key={answer.questionId}>
+                      <strong>問題 {index + 1}</strong>
+                      <p>{question?.questionText || `問題ID: ${answer.questionId}`}</p>
+                      <p className="admin-answer-choice">{answer.choiceId
+                        ? `選択: ${choice ? `${choice.id}. ${choice.text}` : answer.choiceId}`
+                        : '未回答'}</p>
+                    </li>
+                  })}
+                </ol>
+              </details>
+            </article>
+          })}
+        </div>
+      </section>
+    </div>}
+  </main></div>
+}
+function App() {
+  const hashHasRecoveryType = new URLSearchParams(window.location.hash.slice(1)).get('type') === 'recovery'
+  const queryHasRecoveryType = new URLSearchParams(window.location.search).get('type') === 'recovery'
+  const isRecoveryLink = sessionStorage.getItem(adminRecoveryFlag) === 'true' || hashHasRecoveryType || queryHasRecoveryType
+  const fallback = isRecoveryLink ? '/admin/reset-password' : auth.current() ? '/dashboard' : '/login'
+  return <>
+    <AdminRecoveryRedirect/>
+    <Routes>
+      <Route path="/login" element={auth.current() ? <Navigate to="/dashboard"/> : <Login/>}/>
+      <Route path="/admin/login" element={adminAuth.isAuthenticated() ? <Navigate to="/admin"/> : <AdminLogin/>}/>
+      <Route path="/admin/reset-password" element={<AdminPasswordReset/>}/>
+      <Route path="/admin" element={<AdminGuard><AdminInbox/></AdminGuard>}/>
+      <Route path="/admin/exams" element={<AdminGuard><AdminExams/></AdminGuard>}/>
+      <Route path="/admin/students" element={<AdminGuard><Admin/></AdminGuard>}/>
+      <Route path="/admin/candidates" element={<AdminGuard><AdminCandidates/></AdminGuard>}/>
+      <Route path="/admin/settings" element={<AdminGuard><AdminAccountSettings/></AdminGuard>}/>
+      <Route path="/dashboard" element={<Guard><Dashboard/></Guard>}/>
+      <Route path="/exam/:examId/instructions" element={<Guard><Instructions/></Guard>}/>
+      <Route path="/exam/:examId/confirm" element={<Guard><StartConfirmation/></Guard>}/>
+      <Route path="/exam/:examId/take" element={<Guard><Take/></Guard>}/>
+      <Route path="/exam/:examId/submit" element={<Guard><Submit/></Guard>}/>
+      <Route path="/results/:resultId" element={<Guard><Results/></Guard>}/>
+      <Route path="/history" element={<Guard><History/></Guard>}/>
+      <Route path="*" element={<Navigate to={fallback} replace/>}/>
+    </Routes>
+  </>
+}
 createRoot(document.getElementById('root')!).render(<React.StrictMode><BrowserRouter><App/></BrowserRouter></React.StrictMode>)

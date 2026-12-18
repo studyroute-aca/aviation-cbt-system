@@ -30,13 +30,16 @@ Deno.serve(async request => {
       id?: string
       candidateId: string
       displayName: string
+      contactEmail?: string | null
       password?: string
       isActive: boolean
     }
     const candidateId = body.candidateId.trim()
     const displayName = body.displayName.trim()
+    const contactEmail = body.contactEmail?.trim() || null
     if (!/^[A-Za-z0-9_-]{4,40}$/.test(candidateId)) return json({ error: '受験者IDは4〜40文字の英数字、ハイフン、アンダースコアで入力してください。' }, 400)
     if (!displayName) return json({ error: '表示名を入力してください。' }, 400)
+    if (contactEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail)) return json({ error: 'メールアドレスの形式が正しくありません。' }, 400)
     if (body.action === 'create' && (!body.password || body.password.length < 8)) return json({ error: 'パスワードは8文字以上で入力してください。' }, 400)
 
     const syntheticEmail = `${candidateId.toLowerCase()}@candidate.aviation-cbt.invalid`
@@ -58,12 +61,16 @@ Deno.serve(async request => {
       if (error) return json({ error: error.message }, 400)
     }
 
-    const { error: profileError } = await adminClient.from('candidate_profiles').upsert({
+    const profile = {
       id: userId,
       candidate_id: candidateId,
       display_name: displayName,
       is_active: body.isActive
-    })
+    }
+    const profileData = body.contactEmail === undefined
+      ? profile
+      : { ...profile, contact_email: contactEmail }
+    const { error: profileError } = await adminClient.from('candidate_profiles').upsert(profileData)
     if (profileError) return json({ error: profileError.message }, 400)
     if (body.action === 'update' && !body.isActive) {
       await adminClient.auth.admin.updateUserById(userId, { ban_duration: '876000h' })

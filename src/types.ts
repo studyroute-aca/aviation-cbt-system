@@ -6,4 +6,4 @@ export type User = { id: string; displayName: string }
 export type Answer = { questionId: string; choiceId?: string; markedForReview: boolean; startedAt: number; answeredAt?: number }
 export type ExamSession = { examId: string; userId: string; answers: Answer[]; currentIndex: number; startedAt: number; expiresAt: number }
 export type CategoryResult = { category: string; correct: number; total: number; percentage: number }
-export type ExamResult = { id: string; examId: string; examPeriod: string; userId: string; answers: Answer[]; score: number; correctCount: number; unansweredCount: number; submittedAt: number; startedAt: number; submissionType: 'manual' | 'timeout'; categories: CategoryResult[] }
+export type ExamResult = { id: string; examId: string; examPeriod: string; userId: string; answers: Answer[]; questionSnapshot?: Pick<Question, 'id' | 'questionText' | 'choices'>[]; score: number; correctCount: number; unansweredCount: number; submittedAt: number; startedAt: number; submissionType: 'manual' | 'timeout'; categories: CategoryResult[] }

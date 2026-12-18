@@ -237,22 +237,33 @@
 .admin-layout{display:grid;grid-template-columns:220px 1fr;gap:24px;margin-top:26px}
 .student-folders{border:1px solid #aaa;background:#f7f8f9;padding:12px;height:max-content}
 .student-folders h2,.admin-section-title h2{font:700 16px "MS Gothic","ＭＳ ゴシック",monospace;margin:0 0 10px}
-.student-folders button{display:flex;justify-content:space-between;width:100%;border:1px solid transparent;background:#fff;padding:11px 10px;text-align:left;color:#222;font:13px "MS Gothic","ＭＳ ゴシック",monospace}
+.student-folders button{display:grid;gap:4px;width:100%;border:1px solid transparent;background:#fff;padding:11px 10px;text-align:left;color:#222;font:13px "MS Gothic","ＭＳ ゴシック",monospace}
 .student-folders button+button{border-top:1px solid #e0e4e7}
 .student-folders button.selected{background:#dcebc9;border-color:#619028;color:#355d14}
 .student-folders button span{color:#666;font-size:11px}
+.student-folders button span:last-child{text-align:right}
 .admin-section-title{display:flex;align-items:baseline;justify-content:space-between;border-bottom:2px solid #619028;padding-bottom:8px}
 .admin-section-title>span{color:#666;font-size:12px}
 .admin-months{display:grid;gap:24px;margin-top:18px}
 .admin-month>h3{margin:0;padding:8px 12px;background:#000;color:#fff;border-left:6px solid #619028;font:700 15px "MS Gothic","ＭＳ ゴシック",monospace}
 .admin-month .admin-results{margin-top:10px}
 .admin-inbox{display:grid;gap:10px;margin-top:26px}
-.admin-inbox-item{display:grid;grid-template-columns:54px 1fr 100px 180px 80px;gap:14px;align-items:center;width:100%;padding:16px 18px;border:1px solid #c6cdd1;background:#fafbfb;text-align:left;color:#222;font:13px "MS Gothic","ＭＳ ゴシック",monospace;cursor:pointer}
+.admin-inbox-item{display:grid;grid-template-columns:72px 120px minmax(160px,1fr) 100px 180px;gap:14px;align-items:center;width:100%;padding:16px 18px;border:1px solid #c6cdd1;background:#fafbfb;text-align:left;color:#222;font:13px "MS Gothic","ＭＳ ゴシック",monospace;cursor:pointer}
 .admin-inbox-item.unread{border-color:#619028;background:#fffbd2;box-shadow:inset 6px 0 #619028}
 .admin-inbox-item:hover{background:#eef3e8}
 .admin-inbox-status{color:#666;font-size:11px}
 .admin-inbox-item.unread .admin-inbox-status{color:#619b22;font-weight:700}
-.admin-inbox-item>b{color:#619b22;text-align:right;font-size:16px}
+.admin-answer-details{margin-top:16px;border-top:1px solid #d5dadd;padding-top:12px}
+.admin-answer-details summary{color:#355d14;font-weight:700;cursor:pointer}
+.admin-answer-list{display:grid;gap:10px;margin:14px 0 0;padding-left:28px}
+.admin-answer-list li{padding:12px 14px;background:#fff;border:1px solid #e0e4e7}
+.admin-answer-list li>strong{font-size:13px}
+.admin-answer-list li p{margin:8px 0 0;line-height:1.6}
+.admin-answer-choice{color:#355d14;font-weight:700}
+.candidate-profile-row{grid-template-columns:minmax(140px,1fr) minmax(180px,1fr) auto}
+.candidate-email-field{display:grid;gap:4px;color:#555;font-size:12px}
+.candidate-email-field input{width:100%;min-width:0}
+.candidate-profile-row .managed-exam-actions{grid-column:1/-1}
 .exam-import-panel,.managed-exams{margin-top:24px;border:1px solid #aaa;padding:20px;background:#fafbfb}
 .exam-import-panel h2,.managed-exams h2{font:700 17px "MS Gothic","ＭＳ ゴシック",monospace;margin:0 0 14px}
 .exam-form-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
@@ -263,6 +274,12 @@
 .csv-file{display:inline-flex;align-items:center;padding:10px 14px;border:1px solid #777;background:#fff;font:13px "MS Gothic","ＭＳ ゴシック",monospace}
 .csv-file input{display:none}
 .admin-feedback{margin:14px 0 0;padding:10px;background:#fffbd2;border:1px solid #c6cdd1}
+.admin-recovery-link{display:block;margin:14px auto 0;border:0;background:transparent;color:#355d14;font:13px "MS Gothic","ＭＳ ゴシック",monospace;text-decoration:underline;cursor:pointer}
+.admin-reset-login-link{display:block;width:max-content;margin-top:18px;text-align:center}
+.admin-account-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.admin-account-form label{display:grid;gap:6px;font:13px "MS Gothic","ＭＳ ゴシック",monospace}
+.admin-account-form input{width:100%}
+.admin-account-form .hint,.admin-account-form .error,.admin-account-form .admin-feedback,.admin-account-form .primary{grid-column:1/-1}
 .managed-exams{display:grid;gap:10px}
 .managed-exams>h2{grid-column:1/-1}
 .managed-exam{display:grid;grid-template-columns:1fr auto;gap:8px 18px;padding:15px;border:1px solid #c6cdd1;background:#fff}
@@ -308,4 +325,4 @@
 @keyframes dashboard-pulse{0%,100%{box-shadow:0 0 0 0 rgba(97,155,34,0)}50%{box-shadow:0 0 0 7px rgba(97,155,34,.18)}}
 @media(prefers-reduced-motion:reduce){.dashboard-app *,.dashboard-app *::before,.dashboard-app *::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important}}
 @media(max-width:700px){.candidate-label{display:none}.exam-screen{margin:0;border-left:0;border-right:0}.exam-screen .exam-layout{padding:8px;display:block}.exam-screen .question-nav{margin-bottom:8px}.exam-screen .question{padding:20px}.exam-toolbar{padding:8px 12px;gap:10px}.toolbar-help{display:none}.exam-footer{display:none}.dashboard-app .summary-grid{grid-template-columns:repeat(2,1fr)}.confirmation-page{padding:8px}.confirmation-window{min-height:calc(100vh - 16px)}.confirmation-body{padding:50px 22px 30px}}
-@media(max-width:700px){.admin-page main{padding:24px 16px}.admin-page>header nav{gap:8px}.admin-dashboard-links{grid-template-columns:1fr}.admin-layout{display:block}.student-folders{margin-bottom:20px}.admin-result-head{display:block}.admin-result-head>b{display:block;margin-top:8px}.admin-categories{grid-template-columns:repeat(2,1fr)}.admin-inbox-item{grid-template-columns:48px 1fr 65px;gap:8px}.admin-inbox-item span:nth-of-type(2),.admin-inbox-item span:nth-of-type(3){display:none}}
+@media(max-width:700px){.admin-page main{padding:24px 16px}.admin-page>header nav{gap:8px;flex-wrap:wrap}.admin-dashboard-links{grid-template-columns:1fr}.admin-layout{display:block}.student-folders{margin-bottom:20px}.admin-result-head{display:block}.admin-result-head>b{display:block;margin-top:8px}.admin-categories{grid-template-columns:repeat(2,1fr)}.admin-inbox-item{grid-template-columns:54px minmax(70px,1fr) minmax(110px,auto);gap:8px}.admin-inbox-item span:nth-of-type(2),.admin-inbox-item span:nth-of-type(3){display:none}.candidate-profile-row{grid-template-columns:1fr auto}.candidate-profile-row .candidate-email-field{grid-column:1/-1}.candidate-profile-row .managed-exam-actions{flex-wrap:wrap}.admin-section-title>div{display:grid;gap:4px}.admin-answer-list{padding-left:22px}.admin-account-form{grid-template-columns:1fr}}
