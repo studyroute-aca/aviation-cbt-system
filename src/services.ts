@@ -1,4 +1,4 @@
-import type { ExamResult, ExamSession, ManagedExam, User } from './types'
+import type { Exam, ExamResult, ExamSession, ManagedExam, Question, User } from './types'
 import { supabase } from './supabase'
 
 const storageKeys = {
@@ -87,6 +87,7 @@ export const cloudAuth = {
       return null
     }
     storage.mergeSessions(savedSessions || [])
+    await storage.loadCloudExams()
     return user
   },
   async logout() {
@@ -122,6 +123,7 @@ export const adminAuth = {
       return false
     }
     storage.mergeResults((savedResults || []).map(row => row.result as ExamResult))
+    await storage.loadCloudExams()
     return true
   },
   isAuthenticated() {
@@ -203,17 +205,44 @@ export const storage = {
     return read<ManagedExam[]>(storageKeys.exams, [])
       .sort((a, b) => b.exam.period.localeCompare(a.exam.period))
   },
+  async loadCloudExams(): Promise<void> {
+    if (!supabase) return
+    const { data, error } = await supabase
+      .from('managed_exams')
+      .select('id, exam, questions, status, updated_at')
+    if (error) throw error
+    const exams = (data || []).map(row => ({
+      exam: row.exam as Exam,
+      questions: row.questions as Question[],
+      status: row.status as ManagedExam['status'],
+      updatedAt: new Date(row.updated_at).getTime()
+    })) as ManagedExam[]
+    localStorage.setItem(storageKeys.exams, JSON.stringify(exams))
+  },
+  mergeExams(exams: ManagedExam[]) {
+    localStorage.setItem(storageKeys.exams, JSON.stringify(exams))
+  },
   publishedExams() {
     return storage.exams().filter(item => item.status === 'published')
   },
-  saveExam(managedExam: ManagedExam) {
+  async saveExam(managedExam: ManagedExam): Promise<void> {
     const exams = read<ManagedExam[]>(storageKeys.exams, [])
     const next = exams.filter(item => item.exam.id !== managedExam.exam.id)
     localStorage.setItem(storageKeys.exams, JSON.stringify([managedExam, ...next]))
+    if (supabase) {
+      const { error } = await supabase.from('managed_exams').upsert({
+        id: managedExam.exam.id,
+        exam: managedExam.exam,
+        questions: managedExam.questions,
+        status: managedExam.status,
+        updated_at: new Date(managedExam.updatedAt).toISOString()
+      })
+      if (error) throw error
+    }
   },
-  updateExamStatus(id: string, status: ManagedExam['status']) {
+  async updateExamStatus(id: string, status: ManagedExam['status']): Promise<void> {
     const managedExam = storage.exams().find(item => item.exam.id === id)
-    if (managedExam) storage.saveExam({ ...managedExam, status, updatedAt: Date.now() })
+    if (managedExam) await storage.saveExam({ ...managedExam, status, updatedAt: Date.now() })
   },
   async saveResult(result: ExamResult) {
     if (supabase) {

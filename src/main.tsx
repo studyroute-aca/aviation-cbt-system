@@ -623,7 +623,138 @@ const parseExamCsv = (csv: string, managedExam: Exam): Question[] => {
     return { id: `Q-${managedExam.period}-${id}`, examId: managedExam.id, subject: value(columns, 'subject'), category: value(columns, 'category'), questionText: value(columns, 'questionText'), choices: choices.map((text, choiceIndex) => ({ id: String.fromCharCode(65 + choiceIndex), text })), correctChoiceId, explanation: value(columns, 'explanation'), difficulty: 2, points: managedExam.pointsPerQuestion, createdYearMonth: managedExam.period, version: 1, sourceType: 'original', isAiGenerated: false, reviewStatus: 'draft', status: 'unpublished' }
   })
 }
-function AdminExams(){const [managedExams,setManagedExams]=useState(storage.exams());const [name,setName]=useState('');const [period,setPeriod]=useState('2026-11');const [subject,setSubject]=useState('総合基礎テスト');const [duration,setDuration]=useState('15');const [points,setPoints]=useState('10');const [csv,setCsv]=useState('');const [message,setMessage]=useState('');const nav=useNavigate();const importCsv=()=>{try{const draftExam={id:`EXAM-${period}`,name:name||`航空大学校 CBTテスト模試 ${period.replace('-', '年')}月号`,period,subject,questionCount:csv.trim().split(/\r?\n/).filter(Boolean).length-1,durationMinutes:Number(duration),pointsPerQuestion:Number(points),passingScore:0};const questions=parseExamCsv(csv,draftExam);const managedExam:ManagedExam={exam:{...draftExam,questionCount:questions.length},questions,status:'draft',updatedAt:Date.now()};storage.saveExam(managedExam);setManagedExams(storage.exams());setMessage(`${questions.length}問を「公開待ち」で作成しました。`)}catch(error){setMessage(error instanceof Error?error.message:'CSVの読み込みに失敗しました。')}};return <div className="admin-page"><AdminHeader/><main><Link className="admin-back-link" to="/admin">← トップに戻る</Link><p className="eyebrow">ADMIN CONSOLE / EXAMS</p><h1>模試作成・配信管理</h1><p className="muted">CSVから次月の模試を作成し、公開待ち・確認中・公開・非公開を切り替えます。</p><section className="exam-import-panel"><h2>CSVから新しい模試を作成</h2><div className="exam-form-grid"><label>模試名<input value={name} onChange={event=>setName(event.target.value)}/></label><label>対象月<input type="month" value={period} onChange={event=>setPeriod(event.target.value)}/></label><label>科目<input value={subject} onChange={event=>setSubject(event.target.value)}/></label><label>制限時間（分）<input type="number" min="1" value={duration} onChange={event=>setDuration(event.target.value)}/></label><label>1問の点数<input type="number" min="1" value={points} onChange={event=>setPoints(event.target.value)}/></label></div><p className="csv-help">CSV列: id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation</p><textarea value={csv} onChange={event=>setCsv(event.target.value)} placeholder="id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation&#10;001,数学基礎,割合,問題文,10,20,30,40,C,解説"/><div className="actions"><label className="csv-file">CSVファイルを選択<input type="file" accept=".csv,text/csv" onChange={event=>{const file=event.target.files?.[0];if(file){const reader=new FileReader();reader.onload=()=>setCsv(String(reader.result||''));reader.readAsText(file,'UTF-8')}}}/></label><button className="primary" onClick={importCsv} disabled={!csv.trim()}>模試を作成</button></div>{message&&<p className="admin-feedback">{message}</p>}</section><section className="managed-exams"><h2>模試の配信状態</h2>{managedExams.length===0?<div className="empty">まだ作成された模試はありません。</div>:managedExams.map(item=><article className={`managed-exam ${item.status==='published'?'is-published':''}`} key={item.exam.id}><div><strong>{item.exam.name}</strong><span>{item.exam.period} / {item.questions.length}問 / 更新 {new Date(item.updatedAt).toLocaleString('ja-JP')}</span></div><b className={`status-${item.status}`}>{item.status==='draft'?'公開待ち':item.status==='review'?'確認中':item.status==='published'?'配信中':'非公開'}</b><div className="managed-exam-actions"><button onClick={()=>{storage.updateExamStatus(item.exam.id,item.status==='published'?'unpublished':'published');setManagedExams(storage.exams())}}>{item.status==='published'?'公開をやめる':'公開する'}</button><button onClick={()=>{storage.updateExamStatus(item.exam.id,'review');setManagedExams(storage.exams())}}>確認中にする</button></div></article>)}</section></main></div>}
+function LegacyAdminExams(){const [managedExams,setManagedExams]=useState(storage.exams());const [name,setName]=useState('');const [period,setPeriod]=useState('2026-11');const [subject,setSubject]=useState('総合基礎テスト');const [duration,setDuration]=useState('15');const [points,setPoints]=useState('10');const [csv,setCsv]=useState('');const [message,setMessage]=useState('');const nav=useNavigate();const importCsv=()=>{try{const draftExam={id:`EXAM-${period}`,name:name||`航空大学校 CBTテスト模試 ${period.replace('-', '年')}月号`,period,subject,questionCount:csv.trim().split(/\r?\n/).filter(Boolean).length-1,durationMinutes:Number(duration),pointsPerQuestion:Number(points),passingScore:0};const questions=parseExamCsv(csv,draftExam);const managedExam:ManagedExam={exam:{...draftExam,questionCount:questions.length},questions,status:'draft',updatedAt:Date.now()};void storage.saveExam(managedExam);setManagedExams(storage.exams());setMessage(`${questions.length}問を「公開待ち」で作成しました。`)}catch(error){setMessage(error instanceof Error?error.message:'CSVの読み込みに失敗しました。')}};return <div className="admin-page"><AdminHeader/><main><Link className="admin-back-link" to="/admin">← トップに戻る</Link><p className="eyebrow">ADMIN CONSOLE / EXAMS</p><h1>模試作成・配信管理</h1><p className="muted">CSVから次月の模試を作成し、公開待ち・確認中・公開・非公開を切り替えます。</p><section className="exam-import-panel"><h2>CSVから新しい模試を作成</h2><div className="exam-form-grid"><label>模試名<input value={name} onChange={event=>setName(event.target.value)}/></label><label>対象月<input type="month" value={period} onChange={event=>setPeriod(event.target.value)}/></label><label>科目<input value={subject} onChange={event=>setSubject(event.target.value)}/></label><label>制限時間（分）<input type="number" min="1" value={duration} onChange={event=>setDuration(event.target.value)}/></label><label>1問の点数<input type="number" min="1" value={points} onChange={event=>setPoints(event.target.value)}/></label></div><p className="csv-help">CSV列: id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation</p><textarea value={csv} onChange={event=>setCsv(event.target.value)} placeholder="id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation&#10;001,数学基礎,割合,問題文,10,20,30,40,C,解説"/><div className="actions"><label className="csv-file">CSVファイルを選択<input type="file" accept=".csv,text/csv" onChange={event=>{const file=event.target.files?.[0];if(file){const reader=new FileReader();reader.onload=()=>setCsv(String(reader.result||''));reader.readAsText(file,'UTF-8')}}}/></label><button className="primary" onClick={importCsv} disabled={!csv.trim()}>模試を作成</button></div>{message&&<p className="admin-feedback">{message}</p>}</section><section className="managed-exams"><h2>模試の配信状態</h2>{managedExams.length===0?<div className="empty">まだ作成された模試はありません。</div>:managedExams.map(item=><article className={`managed-exam ${item.status==='published'?'is-published':''}`} key={item.exam.id}><div><strong>{item.exam.name}</strong><span>{item.exam.period} / {item.questions.length}問 / 更新 {new Date(item.updatedAt).toLocaleString('ja-JP')}</span></div><b className={`status-${item.status}`}>{item.status==='draft'?'公開待ち':item.status==='review'?'確認中':item.status==='published'?'配信中':'非公開'}</b><div className="managed-exam-actions"><button onClick={()=>{void storage.updateExamStatus(item.exam.id,item.status==='published'?'unpublished':'published');setManagedExams(storage.exams())}}>{item.status==='published'?'公開をやめる':'公開する'}</button><button onClick={()=>{void storage.updateExamStatus(item.exam.id,'review');setManagedExams(storage.exams())}}>確認中にする</button></div></article>)}</section></main></div>}
+const escapeCsvField = (value: string) => /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value
+const managedExamToCsv = (item: ManagedExam) => {
+  const headers = ['id','subject','category','questionText','choiceA','choiceB','choiceC','choiceD','correctChoiceId','explanation']
+  const rows = item.questions.map(question => [
+    question.id.replace(`Q-${item.exam.period}-`, ''),
+    question.subject,
+    question.category,
+    question.questionText,
+    question.choices[0]?.text || '',
+    question.choices[1]?.text || '',
+    question.choices[2]?.text || '',
+    question.choices[3]?.text || '',
+    question.correctChoiceId,
+    question.explanation
+  ])
+  return [headers, ...rows].map(row => row.map(value => escapeCsvField(value)).join(',')).join('\r\n')
+}
+function AdminExams() {
+  const [managedExams,setManagedExams] = useState(storage.exams())
+  const [name,setName] = useState('')
+  const [period,setPeriod] = useState('2026-11')
+  const [subject,setSubject] = useState('総合基礎テスト')
+  const [duration,setDuration] = useState('15')
+  const [points,setPoints] = useState('10')
+  const [csv,setCsv] = useState('')
+  const [message,setMessage] = useState('')
+  const [editingId,setEditingId] = useState('')
+  const [saving,setSaving] = useState(false)
+  const resetForm = () => {
+    setEditingId('')
+    setName('')
+    setPeriod('2026-11')
+    setSubject('総合基礎テスト')
+    setDuration('15')
+    setPoints('10')
+    setCsv('')
+  }
+  const beginReplacement = (item: ManagedExam) => {
+    setEditingId(item.exam.id)
+    setName(item.exam.name)
+    setPeriod(item.exam.period)
+    setSubject(item.exam.subject)
+    setDuration(String(item.exam.durationMinutes))
+    setPoints(String(item.exam.pointsPerQuestion))
+    setCsv(managedExamToCsv(item))
+    setMessage('')
+  }
+  const importCsv = async () => {
+    if (saving) return
+    setSaving(true)
+    setMessage('')
+    try {
+      const existing = managedExams.find(item => item.exam.id === editingId)
+      const draftExam = {
+        id: existing?.exam.id || `EXAM-${period}`,
+        name: name || `航空大学校 CBTテスト模試 ${period.replace('-', '年')}月号`,
+        period,
+        subject,
+        questionCount: 0,
+        durationMinutes: Number(duration),
+        pointsPerQuestion: Number(points),
+        passingScore: 0
+      }
+      const questions = parseExamCsv(csv, draftExam)
+      const managedExam: ManagedExam = {
+        exam: { ...draftExam, questionCount: questions.length },
+        questions,
+        status: existing?.status || 'draft',
+        updatedAt: Date.now()
+      }
+      await storage.saveExam(managedExam)
+      setManagedExams(storage.exams())
+      setMessage(existing ? `${questions.length}問に差し替えました。配信状態を維持しています。` : `${questions.length}問を「公開待ち」で作成しました。`)
+      resetForm()
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '模試の保存に失敗しました。')
+    } finally {
+      setSaving(false)
+    }
+  }
+  const setExamStatus = async (id: string, status: ManagedExam['status']) => {
+    setSaving(true)
+    setMessage('')
+    try {
+      await storage.updateExamStatus(id, status)
+      setManagedExams(storage.exams())
+      setMessage(status === 'published' ? '模試を配信開始しました。' : status === 'unpublished' ? '模試の配信を停止しました。' : '模試の状態を更新しました。')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : '配信状態の保存に失敗しました。')
+    } finally {
+      setSaving(false)
+    }
+  }
+  return <div className="admin-page"><AdminHeader/><main>
+    <Link className="admin-back-link" to="/admin">← トップに戻る</Link>
+    <p className="eyebrow">ADMIN CONSOLE / EXAMS</p>
+    <h1>模試作成・配信管理</h1>
+    <p className="muted">CSVから新しい模試を配信するか、既存の模試を差し替えます。</p>
+    <section className="exam-import-panel">
+      <h2>{editingId ? '既存の模試を差し替え' : 'CSVから新しい模試を作成'}</h2>
+      {editingId && <p className="replacement-notice">差し替え先：{managedExams.find(item=>item.exam.id===editingId)?.exam.name}</p>}
+      <div className="exam-form-grid">
+        <label>模試名<input value={name} onChange={event=>setName(event.target.value)}/></label>
+        <label>対象月<input type="month" value={period} onChange={event=>setPeriod(event.target.value)}/></label>
+        <label>科目<input value={subject} onChange={event=>setSubject(event.target.value)}/></label>
+        <label>制限時間（分）<input type="number" min="1" value={duration} onChange={event=>setDuration(event.target.value)}/></label>
+        <label>1問の点数<input type="number" min="1" value={points} onChange={event=>setPoints(event.target.value)}/></label>
+      </div>
+      <p className="csv-help">CSV列: id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation</p>
+      <textarea value={csv} onChange={event=>setCsv(event.target.value)} placeholder="id,subject,category,questionText,choiceA,choiceB,choiceC,choiceD,correctChoiceId,explanation&#10;001,数学基礎,割合,問題文,10,20,30,40,C,解説"/>
+      <div className="actions">
+        <label className="csv-file">CSVファイルを選択<input type="file" accept=".csv,text/csv" onChange={event=>{const file=event.target.files?.[0];if(file){const reader=new FileReader();reader.onload=()=>setCsv(String(reader.result||''));reader.readAsText(file,'UTF-8')}}}/></label>
+        <button className="primary" onClick={()=>void importCsv()} disabled={!csv.trim() || saving}>{saving?'保存中…':editingId?'模試を差し替え':'模試を作成'}</button>
+        {editingId && <button className="secondary" onClick={resetForm} disabled={saving}>キャンセル</button>}
+      </div>
+      {message&&<p className="admin-feedback">{message}</p>}
+    </section>
+    <section className="managed-exams">
+      <h2>模試の配信状態</h2>
+      {managedExams.length===0?<div className="empty">まだ作成された模試はありません。</div>:managedExams.map(item=><article className={`managed-exam ${item.status==='published'?'is-published':''}`} key={item.exam.id}>
+        <div><strong>{item.exam.name}</strong><span>{item.exam.period} / {item.questions.length}問 / 更新 {new Date(item.updatedAt).toLocaleString('ja-JP')}</span></div>
+        <b className={`status-${item.status}`}>{item.status==='draft'?'公開待ち':item.status==='review'?'確認中':item.status==='published'?'配信中':'非公開'}</b>
+        <div className="managed-exam-actions">
+          <button onClick={()=>void setExamStatus(item.exam.id,item.status==='published'?'unpublished':'published')} disabled={saving}>{item.status==='published'?'公開をやめる':'公開する'}</button>
+          <button onClick={()=>void setExamStatus(item.exam.id,'review')} disabled={saving}>確認中にする</button>
+          <button onClick={()=>beginReplacement(item)} disabled={saving}>CSVで差し替え</button>
+        </div>
+      </article>)}
+    </section>
+  </main></div>
+}
 function Admin() {
   const results = storage.allResults()
   const students = [...new Set(results.map(result => result.userId))]

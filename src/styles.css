@@ -274,6 +274,7 @@
 .csv-file{display:inline-flex;align-items:center;padding:10px 14px;border:1px solid #777;background:#fff;font:13px "MS Gothic","ＭＳ ゴシック",monospace}
 .csv-file input{display:none}
 .admin-feedback{margin:14px 0 0;padding:10px;background:#fffbd2;border:1px solid #c6cdd1}
+.replacement-notice{margin:-4px 0 12px;padding:8px 10px;border-left:4px solid #619028;background:#eef3e8;font-size:13px}
 .admin-recovery-link{display:block;margin:14px auto 0;border:0;background:transparent;color:#355d14;font:13px "MS Gothic","ＭＳ ゴシック",monospace;text-decoration:underline;cursor:pointer}
 .admin-reset-login-link{display:block;width:max-content;margin-top:18px;text-align:center}
 .admin-account-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
