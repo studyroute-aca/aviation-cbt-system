@@ -10,7 +10,55 @@ import './styles.css'
 const fmt = (ms: number) => `${String(Math.floor(Math.max(0,ms)/60000)).padStart(2,'0')}:${String(Math.floor(Math.max(0,ms)%60000/1000)).padStart(2,'0')}`
 function Layout({ user, children, title }: { user: User; children: React.ReactNode; title?: string }) { const nav=useNavigate(); return <div className={`app-shell ${title ? '' : 'exam-app'} ${title === '模試を選択' ? 'dashboard-app' : ''}`}><header><Link to="/dashboard" className="brand">AVIATION CBT <span>TEST EDITION</span></Link><nav><span className="candidate-label">受験者：{user.id}</span><Link to="/history">受験履歴</Link><button className="link-button" onClick={()=>{void cloudAuth.logout();nav('/login')}}>ログアウト</button></nav></header><main><p className="eyebrow">受験者ID：{user.id}</p>{title&&<h1>{title}</h1>}{children}</main></div> }
 function Guard({ children }: { children: React.ReactNode }) { return auth.current() ? <>{children}</> : <Navigate to="/login" replace /> }
-function Login() { const nav=useNavigate(); const [id,setId]=useState(''); const [pw,setPw]=useState(''); const [error,setError]=useState(''); const [loading,setLoading]=useState(false); return <div className="login-page"><div className="login-panel"><p className="eyebrow">AVIATION CBT / TEST EDITION</p><h1>学びを、操縦する。</h1><p className="lead">航空大学校受験生向け<br/>CBT模試プラットフォーム</p><form onSubmit={async e=>{e.preventDefault(); if(!id||!pw){setError('受験者IDとパスワードを入力してください。');return} setLoading(true); const user=isSupabaseConfigured?await cloudAuth.login(id,pw):auth.login(id,pw); setLoading(false); if(!user){setError('受験者IDまたはパスワードが正しくありません。')}else nav('/dashboard')}}><label>受験者ID<input value={id} onChange={e=>setId(e.target.value)} autoComplete="username"/></label><label>パスワード<input type="password" value={pw} onChange={e=>setPw(e.target.value)} autoComplete="current-password"/></label>{error&&<p className="error">{error}</p>}<button className="primary full" disabled={loading}>{loading?'確認中':'ログインする'}</button></form>{!isSupabaseConfigured&&<p className="hint">開発用アカウント：test-user / test1234</p>}</div></div> }
+function Login() {
+  const nav = useNavigate()
+  const [id, setId] = useState('')
+  const [pw, setPw] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  const login = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!id.trim() || !pw) {
+      setError('受験者IDとパスワードを入力してください。')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+    try {
+      if (await adminAuth.loginAsync(id, pw)) {
+        nav('/admin')
+        return
+      }
+
+      const user = isSupabaseConfigured
+        ? await cloudAuth.login(id, pw)
+        : auth.login(id, pw)
+      if (user) nav('/dashboard')
+      else setError('受験者IDまたはパスワードが正しくありません。')
+    } catch (reason) {
+      const message = reason instanceof Error ? reason.message : String(reason)
+      setError(`ログインを確認できませんでした: ${message}`)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  return <div className="login-page"><div className="login-panel">
+    <p className="eyebrow">AVIATION CBT / TEST EDITION</p>
+    <h1>学びを、操縦する。</h1>
+    <p className="lead">航空大学校受験生向け<br/>CBT模試プラットフォーム</p>
+    <p className="hint">管理者アカウントでログインすると管理画面へ移動します。</p>
+    <form onSubmit={login}>
+      <label>受験者ID<input value={id} onChange={event => setId(event.target.value)} autoComplete="username"/></label>
+      <label>パスワード<input type="password" value={pw} onChange={event => setPw(event.target.value)} autoComplete="current-password"/></label>
+      {error && <p className="error">{error}</p>}
+      <button className="primary full" disabled={loading}>{loading ? '確認中' : 'ログインする'}</button>
+    </form>
+    {!isSupabaseConfigured && <p className="hint">開発用アカウント：test-user / test1234、管理者：admin / admin1234</p>}
+  </div></div>
+}
 function Dashboard() { const user=auth.current()!; const existing=storage.results(user.id).some(result=>result.examId===exam.id); const activeSession=storage.getSession(); const inProgress=activeSession?.userId===user.id && activeSession.examId===exam.id && activeSession.expiresAt>Date.now(); const publishedExams=storage.publishedExams(); return <Layout user={user} title="模試を選択"><section className="intro"><p className="eyebrow">AVAILABLE EXAM / {exam.period}</p><h2>{exam.name}</h2><p className="muted">{exam.subject}　/　全{exam.questionCount}問　/　制限時間 {exam.durationMinutes}分</p></section><section className="summary-grid"><div><strong>{exam.questionCount}</strong><span>問題数</span></div><div><strong>{exam.durationMinutes}<small>分</small></strong><span>制限時間</span></div><div><strong>{exam.questionCount*exam.pointsPerQuestion}<small>点</small></strong><span>満点</span></div></section><div className="notice"><h3>受験前に確認してください</h3><ul><li>開始後はタイマーが作動し、制限時間になると自動提出されます。</li><li>ブラウザを閉じると受験状況が失われる可能性があります。</li><li>同じ模試の受験は月1回までです。</li></ul></div><div className="actions">{existing?<><span className="completed-badge">今月は受験済みです</span><Link className="secondary" to="/history">結果を確認する</Link></>:inProgress?<><span className="completed-badge">受験中です</span><Link className="primary" to={`/exam/${exam.id}/take`}>受験を再開する →</Link></>:<Link className="primary" to={`/exam/${exam.id}/instructions`}>受験を開始する <span>→</span></Link>}<Link className="secondary" to="/history">受験履歴を見る</Link></div>{publishedExams.length>0&&<section className="published-exams"><h2>公開中の模試</h2>{publishedExams.map(item=>{const itemExisting=storage.results(user.id).some(result=>result.examId===item.exam.id);const itemSession=storage.getSession();const itemInProgress=itemSession?.userId===user.id&&itemSession.examId===item.exam.id&&itemSession.expiresAt>Date.now();return <article className="published-exam" key={item.exam.id}><div><strong>{item.exam.name}</strong><span>{item.exam.period} / 全{item.questions.length}問 / 制限時間 {item.exam.durationMinutes}分</span></div>{itemExisting?<span className="completed-badge">受験済み</span>:itemInProgress?<Link className="primary" to={`/exam/${item.exam.id}/take`}>受験を再開する →</Link>:<Link className="primary" to={`/exam/${item.exam.id}/instructions`}>受験する →</Link>}</article>})}</section>}</Layout> }
 type Palette = { id: string; label: string; className: string }
 const palettes: Palette[] = [
