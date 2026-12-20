@@ -201,6 +201,15 @@ export const storage = {
     return read<ExamResult[]>(storageKeys.results, [])
       .sort((a, b) => b.submittedAt - a.submittedAt)
   },
+  async loadCloudResults(): Promise<void> {
+    if (!supabase) return
+    const { data, error } = await supabase
+      .from('exam_results')
+      .select('result')
+      .order('created_at', { ascending: false })
+    if (error) throw error
+    storage.mergeResults((data || []).map(row => row.result as ExamResult))
+  },
   exams() {
     return read<ManagedExam[]>(storageKeys.exams, [])
       .sort((a, b) => b.exam.period.localeCompare(a.exam.period))
@@ -244,7 +253,7 @@ export const storage = {
     const managedExam = storage.exams().find(item => item.exam.id === id)
     if (managedExam) await storage.saveExam({ ...managedExam, status, updatedAt: Date.now() })
   },
-  async saveResult(result: ExamResult) {
+  async saveResult(result: ExamResult): Promise<void> {
     if (supabase) {
       const { error } = await supabase.rpc('submit_exam', { p_result: result })
       if (error) throw error

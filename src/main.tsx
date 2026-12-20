@@ -587,10 +587,37 @@ function Submit() {
 function Results() { const user=auth.current()!; const result=storage.result(useParams().resultId!,user.id); if(!result)return <Navigate to="/dashboard" replace/>; const content=getExamContent(result.examId,true); return <div className="completion-terminal"><section className="completion-window"><header><span>CBT体験版</span><span>{content?.exam.name||result.examId}</span><span>受験者：{user.id}</span></header><div className="completion-title">試験終了</div><div className="completion-body"><div className="completion-icon">✓</div><h1>お疲れ様でした。</h1><p className="completion-copy">試験は終了しました。<br/>採点結果は運営側で確認後、必要に応じてご案内します。</p><div className="completion-divider"></div><p className="completion-note">この画面を閉じても問題ありません。</p><Link className="completion-exit" to="/dashboard">終了</Link></div><footer>試験システム　|　{result.examPeriod}</footer></section></div> }
 function AdminHeader(){const nav=useNavigate();const unread=adminNotifications.unreadResultIds().length;return <header><strong>AVIATION CBT / ADMIN</strong><nav><Link to="/admin">新着結果{unread>0&&<b className="admin-unread-count">{unread}</b>}</Link><Link to="/admin/exams">模試作成</Link><Link to="/admin/students">生徒一覧</Link><Link to="/admin/candidates">受験者管理</Link><Link to="/admin/settings">アカウント設定</Link><span>管理者</span><button className="link-button" onClick={()=>{void adminAuth.logout();nav('/admin/login')}}>ログアウト</button></nav></header>}
 function AdminInbox() {
-  const results = storage.allResults()
+  const [results, setResults] = useState(storage.allResults())
+  const [syncError, setSyncError] = useState('')
   const unreadIds = new Set(adminNotifications.unreadResultIds())
   const { emails, error } = useAdminContactEmails()
   const nav = useNavigate()
+  useEffect(() => {
+    if (!supabase) return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      try {
+        await storage.loadCloudResults()
+        if (active) {
+          setResults(storage.allResults())
+          setSyncError('')
+        }
+      } catch (reason) {
+        if (active) setSyncError(reason instanceof Error ? reason.message : String(reason))
+      } finally {
+        pending = false
+      }
+    }
+    void refresh()
+    const interval = window.setInterval(() => void refresh(), 30_000)
+    return () => {
+      active = false
+      window.clearInterval(interval)
+    }
+  }, [])
   return <div className="admin-page"><AdminHeader/><main>
     <p className="eyebrow">ADMIN CONSOLE</p>
     <h1>管理者トップ</h1>
@@ -603,6 +630,7 @@ function AdminInbox() {
     <section className="admin-inbox-section">
       <h2>提出一覧</h2>
       <p className="muted">回答を選ぶと、受験者別の回答一覧に移動します。</p>
+      {syncError && <p className="error">回答を同期できませんでした: {syncError}</p>}
       {error && <p className="error">メールアドレスを取得できませんでした: {error}</p>}
       {results.length === 0 ? <div className="empty">まだ提出はありません。</div> : <div className="admin-inbox">
         {results.map(result => <button className={`admin-inbox-item ${unreadIds.has(result.id) ? 'unread' : ''}`} key={result.id} onClick={() => {
